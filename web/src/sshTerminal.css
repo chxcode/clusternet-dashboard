@@ -12,8 +12,11 @@
 .ssh-terminal-login input { width: 100%; min-width: 0; box-sizing: border-box; color: var(--text); background: var(--surface); border: 1px solid var(--control-border); border-radius: 6px; padding: 7px 9px; font: inherit; }
 .ssh-terminal-submit { background: var(--accent-bg); border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ssh-terminal-submit:disabled { opacity: .6; cursor: default; }
-/* The terminal keeps a dark palette in both themes so ANSI colors stay legible. */
-.ssh-terminal-screen { height: min(60vh, 30rem); min-height: 14rem; min-width: 0; padding: 8px 4px 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: #11191d; overflow: hidden; }
+/* The terminal keeps a dark palette in both themes so ANSI colors stay legible.
+   xterm's fit addon takes the computed height and width of this element as the
+   room for rows and columns. They must leave out its padding and border, or
+   it lays out a row too many and the row with the prompt is cut off. */
+.ssh-terminal-screen { box-sizing: content-box; height: min(60vh, 30rem); min-height: 14rem; min-width: 0; padding: 8px 4px 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: #11191d; overflow: hidden; }
 .ssh-terminal-screen:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .host-connections .ssh-terminal { margin: 16px clamp(10px, 2vw, 20px); }
 .kubectl-mode { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--control-border); color: var(--text-muted); }
