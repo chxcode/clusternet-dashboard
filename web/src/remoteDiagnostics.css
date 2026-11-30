@@ -1,0 +1,49 @@
+.remote-diagnostics { display: grid; gap: 16px; min-width: 0; }
+.remote-back, .remote-command .inventory-heading h2, .remote-pod-table button { display: inline-flex; align-items: center; gap: 6px; }
+.remote-back { width: fit-content; font-size: 13px; }
+.remote-scope { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 30px; border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; background: var(--surface); }
+.remote-scope > div, .remote-scope label { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.remote-scope span, .remote-scope label, .remote-log-controls label, .remote-command form > label { color: var(--text-muted); font-size: 12px; }
+.remote-scope code, .remote-selector, .remote-note, .remote-muted, .remote-body details { font-size: 13px; color: var(--text-muted); }
+.remote-selector, .remote-note { margin: 0; padding: 12px 20px; overflow-wrap: anywhere; }
+.remote-scope select, .remote-log-controls select, .remote-secondary, .remote-primary, .remote-command-line input {
+  border: 1px solid var(--control-border); border-radius: 6px; background: var(--surface); color: var(--text); padding: 6px 10px; font: inherit; min-height: 34px; min-width: 0;
+}
+.remote-primary { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 600; cursor: pointer; }
+.remote-secondary { cursor: pointer; }
+.remote-diagnostics button:disabled { opacity: .6; cursor: default; }
+.remote-body, .remote-pod-detail { padding: 16px 20px; }
+.remote-pod-detail { border-top: 1px solid var(--border); }
+.remote-pod-detail h3 { margin: 0 0 12px; font-size: 16px; overflow-wrap: anywhere; }
+.remote-pod-detail h4 { margin: 12px 0 7px; font-size: 14px; }
+.remote-section-title { display: flex; align-items: baseline; gap: 12px; }
+.remote-list-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.remote-list-actions span { color: var(--text-muted); font-size: 12px; }
+.remote-diagnostics p { overflow-wrap: anywhere; }
+.remote-diagnostics .remote-error { color: var(--danger); }
+.remote-selected td { background: var(--accent-bg); }
+.remote-command-line { display: flex; margin: 5px 0 10px; gap: 8px; flex-wrap: wrap; }
+.remote-command-line input { flex: 1 1 auto; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.remote-body details summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.remote-body details code { display: block; overflow-wrap: anywhere; margin-top: 4px; }
+.remote-command-result { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
+.remote-result-heading code { font-size: 13px; overflow-wrap: anywhere; }
+.remote-output { max-height: 22rem; overflow: auto; padding: 12px; border-radius: 6px; background: var(--surface-muted); color: var(--text); font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+.remote-events { list-style: none; padding: 0; margin: 0; }
+.remote-events li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.remote-events li p { margin: 3px 0; }
+.remote-events time, .remote-events small { color: var(--text-muted); }
+.remote-events .remote-warning { color: var(--warning); }
+.remote-log-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.remote-log-controls label { display: grid; gap: 4px; }
+.remote-entry { display: inline-flex; align-items: center; gap: 4px; margin: 5px 0; font-size: 12px; }
+
+.remote-namespace { min-width: 0; display: grid; gap: 16px; }
+.remote-command-input { min-width: 0; flex: 1 1 170px; display: flex; align-items: stretch; }
+.terminal-panel .remote-command-input { color: var(--text); background: var(--surface-muted); border: 1px solid var(--control-border); border-radius: 6px; align-items: center; padding: 3px 8px; }
+.terminal-panel .remote-command-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.terminal-panel .remote-command-input span { font-family: monospace; color: var(--accent); }
+.terminal-panel .remote-command-input input { background: transparent; border: 0; outline: none; }
+.terminal-keys { display: block; color: var(--text-muted); margin-bottom: 16px; }
+.remote-result-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.remote-result-heading button { margin-inline-start: auto; }

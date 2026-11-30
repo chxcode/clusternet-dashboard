@@ -4,6 +4,7 @@ import type { HelmRelease } from './api';
 import { apiPath } from './basePath';
 import { releasePhaseGroup } from './releasePhase';
 import './releaseDelete.css';
+import { apiFetch } from './session';
 
 type Target = HelmRelease & Required<Pick<HelmRelease, 'namespace' | 'uid' | 'resourceVersion' | 'descriptionOwner'>>;
 
@@ -36,7 +37,7 @@ export function useReleaseDeletion(onDeleted?: () => void) {
     let accepted = false;
     try {
       const path = '/helmreleases/' + encodeURIComponent(release.namespace) + '/' + encodeURIComponent(release.name);
-      const response = await fetch(apiPath(path), {
+      const response = await apiFetch(apiPath(path), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid: release.uid, resourceVersion: release.resourceVersion }),
       });

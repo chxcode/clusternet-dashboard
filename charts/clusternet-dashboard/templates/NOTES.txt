@@ -1,0 +1,35 @@
+{{- $name := include "clusternet-dashboard.fullname" . -}}
+{{- $type := include "clusternet-dashboard.serviceType" . -}}
+{{- $path := printf "%s/" (include "clusternet-dashboard.basePath" . | trimSuffix "/") -}}
+{{- $auto := eq (lower (toString .Values.service.type)) "auto" -}}
+{{- if eq $type "NodePort" }}
+{{- if and $auto .Values.ingress.enabled }}
+This cluster has no IngressClass{{ with .Values.ingress.ingressClassName }} named {{ . }}{{ end }}, so service.type=Auto opened a NodePort.
+{{- end }}
+The dashboard answers on one port of every node. Look up the port and a node address:
+
+  kubectl -n {{ .Release.Namespace }} get svc {{ $name }} -o jsonpath='{.spec.ports[0].nodePort}{"\n"}'
+  kubectl get nodes -o wide
+
+Then open http://<node address>:<port>{{ $path }}
+
+This port speaks plain HTTP: the dashboard password, and whatever is typed into
+a node terminal, cross the network unencrypted. Use it on a network you trust.
+{{- if not (include "clusternet-dashboard.loginSecret" .) }}
+
+WARNING: no login is configured. Everyone who can reach a node can open the
+dashboard. Set auth.username and auth.password.
+{{- end }}
+{{- else if .Values.ingress.enabled }}
+The dashboard is served by the Ingress {{ $name }} at {{ default "<ingress address>" .Values.ingress.host }}{{ $path }}
+{{- if $auto }}
+service.type=Auto kept ClusterIP. It opens a NodePort when an install or upgrade
+finds no IngressClass{{ with .Values.ingress.ingressClassName }} named {{ . }}{{ end }} in the cluster.
+{{- end }}
+{{- else }}
+The Service is {{ $type }}. To open the dashboard from this machine:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 8080:{{ .Values.service.port }}
+
+Then open http://localhost:8080{{ $path }}
+{{- end }}

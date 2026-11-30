@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { HelmRelease } from './api';
 import { apiPath } from './basePath';
 import { releasePhaseGroup } from './releasePhase';
+import { apiFetch } from './session';
 
 export const triageLabels = { open: '待跟进', investigating: '处理中', resolved: '已处理' } as const;
 type TriageState = keyof typeof triageLabels;
@@ -30,7 +31,7 @@ export function ReleaseTriage({ release, enabled, onRefresh }: { release: HelmRe
     setSaving(true);
     try {
       const path = '/helmreleases/' + encodeURIComponent(release.namespace) + '/' + encodeURIComponent(release.name) + '/triage';
-      const response = await fetch(apiPath(path), {
+      const response = await apiFetch(apiPath(path), {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid: release.uid, incident: release.triageIncident, before: state, state: next }),
       });

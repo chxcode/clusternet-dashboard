@@ -12,6 +12,8 @@ Use the dashboard on a Clusternet parent cluster to investigate:
 - Clusternet API resources, control-plane Deployment conditions and read access for dashboard operations
 - Cluster registration decisions, subscription selectors and the resources and override rules used for distribution
 
+Each child cluster has opt-in remote operations in the **远程运维** column. **kubectl 命令** opens a command window that runs real kubectl against the child. **主机连接** lists its nodes: log in to one in a web terminal that connects through Clusternet, or open it in your SSH client or bastion. Behind an authenticating gateway, **kubectl** runs supported read-only commands in an authorized namespace. A failed release links directly to its Pod events and previous container logs. All of them are off by default, and administrators grant namespace access and node access independently. [Setup and command reference](docs/remote-diagnostics.md)
+
 ## Dashboard preview
 
 These screenshots use simulated parent clusters. In the overview, 11 of 12 child clusters are online. Two of the 23 Helm releases have failed, with the release name and reported reason visible alongside subscription progress.
@@ -45,6 +47,42 @@ The preview for a new ConfigMap shows two clusters matching `rollout=pilot`. New
 
 </details>
 
+<details>
+<summary>Reach a child cluster from the cluster list</summary>
+
+With remote operations enabled, each row of the cluster list has a **远程运维** column. Here every child offers the kubectl command window and its host connections.
+
+![Child cluster list with a kubectl command and a host connection action in each row](docs/screenshots/remote-operations.png)
+
+</details>
+
+<details>
+<summary>Log in to a node of a child cluster in the browser</summary>
+
+**主机连接** lists the nodes of a child. The web terminal reaches a node's SSH port through the Clusternet proxy and a host-network Pod on that node, and the operator logs in with an account of the node. The page names the Pod that forwards the connection and the fingerprint of the node's host key.
+
+![Node list of a child cluster and a logged-in web terminal on one of its nodes](docs/screenshots/node-terminal.png)
+
+</details>
+
+<details>
+<summary>Run kubectl against a child cluster</summary>
+
+The command window runs the real kubectl. This one allows changes, and asks before it runs a command that changes the child.
+
+![kubectl command window with two queries and the confirmation prompt of a rollout restart](docs/screenshots/kubectl-window.png)
+
+</details>
+
+<details>
+<summary>Sign in to the dashboard</summary>
+
+With an account configured, the dashboard opens with the login form, and every API and terminal answers signed-in browsers only.
+
+![Login form of the dashboard](docs/screenshots/login.png)
+
+</details>
+
 ## Security model
 
 The default installation provides read-only access.
@@ -53,18 +91,18 @@ The default installation provides read-only access.
 - The backend talks to Kubernetes using the configured kubeconfig in local development or an in-cluster ServiceAccount in Kubernetes.
 - The Helm chart creates read-only RBAC by default.
 - Label editing grants `patch` on ManagedClusters. Failure follow-up grants `get` and `patch` on one ConfigMap in the release namespace. Chart version editing grants `patch` on HelmCharts across namespaces. Failed-release deletion separately grants `delete` on individual HelmReleases across namespaces. The chart omits `deletecollection`. Deploying a chart grants `create` on Subscriptions through a separate switch. Native publishing and registration withdrawal have separate RBAC switches. All visitors share the dashboard's Kubernetes identity. Restrict access to each enabled operation at the gateway. See the [security policy](SECURITY.md).
-- The dashboard does not include authentication in the first version. Deploy it behind a trusted network boundary such as VPN, private ingress, ingress authentication, or an existing identity-aware gateway.
+- An optional [login](#login) puts every API and terminal behind one account. Without it the dashboard has no authentication of its own: deploy it behind a trusted network boundary such as VPN, private ingress, ingress authentication, or an existing identity-aware gateway.
 
 Do not expose the dashboard publicly without authentication.
 
 ## Install or upgrade with Helm
 
-Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.2.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
+Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.3.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.2.0 \
+  --version 0.3.0 \
   --namespace clusternet-system --create-namespace
 ```
 
@@ -85,7 +123,46 @@ ingress:
   path: /clusternet
 ```
 
+In a cluster without an ingress controller, the Service can answer on one port of every node. `service.type: Auto` opens that NodePort when no Ingress leads to the dashboard, which is when `ingress.enabled` is false or the cluster has no IngressClass for it, and keeps ClusterIP otherwise. One values file then serves both kinds of cluster. `Auto` requires the [login](#login).
+
+```yaml
+service:
+  type: Auto       # or NodePort, to open the port in any case
+  nodePort: 30080  # optional; left out, Kubernetes picks a free port and keeps it
+auth:
+  username: admin
+  password: "<at least 8 characters>"
+```
+
+Open `http://<node address>:<port>/clusternet/`. Helm prints how to look up both after the install.
+
+- Helm sees the IngressClasses of the cluster on an install or upgrade only, and its account needs to list them. `helm template`, a client-side dry run and tools that render the chart offline keep ClusterIP for an enabled Ingress: set `NodePort` there. With `ingress.ingressClassName` set, `Auto` looks for that class.
+- The NodePort speaks plain HTTP. The dashboard password, the session cookie and whatever is typed into a node terminal cross the network unencrypted. Use it on a network you trust.
+- Opened by a node address, the write operations answer signed-in browsers only. A DNS name that points at the nodes is listed under `allowedHosts`, as [for a gateway](#workspace-name-and-optional-operations).
+
 To install the chart from a release checkout, replace the OCI reference with `./charts/clusternet-dashboard` and omit `--version`. The source chart also pins the release image. [Chart defaults](charts/clusternet-dashboard/values.yaml)
+
+### Login
+
+Set an account to require signing in. The page then opens with a login form, and every API and terminal answers only to a browser that has signed in.
+
+```yaml
+auth:
+  username: admin
+  password: "<at least 8 characters>"
+```
+
+The chart keeps both values in a Secret and hands them to the dashboard. To keep the password out of values files, create a Secret with the keys `username` and `password` and name it in `auth.existingSecret`. Restart the Deployment after you change that Secret. A local binary reads the account from its environment:
+
+```sh
+DASHBOARD_USERNAME=admin DASHBOARD_PASSWORD='<password>' KUBE_CONTEXT=<parent context> STATIC_DIR=web/dist go run ./cmd/clusternet-dashboard
+```
+
+- A login lasts 12 hours. Signing out, a changed password and a restart of the dashboard each end it, together with the terminals it opened.
+- Logins are held in the memory of one replica, so the chart refuses `auth` together with more than one replica.
+- After five failed attempts from one client address within ten minutes, that address is refused until the attempts are older than that, also with the right password. Behind an ingress or a NodePort, all visitors usually share one address.
+- Serve the dashboard over HTTPS, so that the password and the session cookie are encrypted on the way.
+- This is one shared account, and the log names it for every action. Put an authenticating gateway in front where operators need identities of their own. [What the login protects](SECURITY.md#built-in-login)
 
 ### Workspace name and optional operations
 
@@ -140,7 +217,7 @@ Enable `registrationOperations.deleteFailedRequests` (`ENABLE_FAILED_REGISTRATIO
 
 Look for a replacement by cluster ID. The v0.14.0 and v0.18.1 agents poll the existing request while waiting for approval. If no replacement appears, the child operator can restart registration after correcting the configuration, for example by restarting the agent. A new UID distinguishes a new attempt. Check for approval and the corresponding ManagedCluster. [Upstream registration guide](https://clusternet.io/docs/tutorials/cluster-management/checking-cluster-registration/)
 
-Write endpoints accept same-origin JSON requests on loopback or an allowed hostname. The chart includes its configured Ingress hostname in each enabled feature's allowlist. For another gateway, set `labelEditing.allowedHosts` for label edits and `releaseOperations.allowedHosts` for release operations, native publishing and registration withdrawal. For local binaries, the corresponding variables are `LABEL_EDITING_ALLOWED_HOSTS` and `WORKSPACE_WRITE_ALLOWED_HOSTS`. Preserve the incoming `Host` header.
+Write endpoints accept same-origin JSON requests on loopback or an allowed hostname. A browser that signed in with the built-in login may also address them by a literal IP address, as on a NodePort. The chart includes its configured Ingress hostname in each enabled feature's allowlist. For another gateway, set `labelEditing.allowedHosts` for label edits and `releaseOperations.allowedHosts` for release operations, native publishing and registration withdrawal. For local binaries, the corresponding variables are `LABEL_EDITING_ALLOWED_HOSTS` and `WORKSPACE_WRITE_ALLOWED_HOSTS`. Preserve the incoming `Host` header.
 
 ## How to contribute
 
@@ -158,6 +235,8 @@ These endpoints are relative to `BASE_PATH`, which defaults to `/clusternet`. Th
 
 ```text
 GET /api/health
+POST /api/login
+POST /api/logout
 GET /api/context
 GET /api/namespaces
 GET /api/events
@@ -193,6 +272,8 @@ GET /api/helmrelease-events?namespace={namespace}&uid={uid}
 GET /api/description-status?namespace={namespace}&name={name}&uid={uid}
 GET /api/diagnostics
 ```
+
+With a [login](#login) configured, every endpoint except the first three answers HTTP 401 with the header `X-Dashboard-Login: required` until the browser has signed in. POST `username` and `password` as JSON to `login`, from the dashboard's own origin, to receive the session cookie.
 
 The triage POST accepts `uid`, `incident`, `before` and `state` (`open`, `investigating` or `resolved`). Use the failed HelmRelease's `triageIncident` as `incident`. For a version change, take `uid`, `currentVersion` and `fingerprint` from the impact preview, then POST those fields with `newVersion`. A conflict (HTTP 409) requires fresh data and confirmation.
 

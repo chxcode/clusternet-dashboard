@@ -2,6 +2,7 @@ import { parseAllDocuments } from 'yaml';
 import type { Manifest } from './api';
 import { apiPath } from './basePath';
 import type { Kind } from './workloadDraft';
+import { apiFetch } from './session';
 
 export type Identity = { namespace: string; name: string };
 export type NativeSource = Identity & { kind: Kind; apiVersion: string };
@@ -59,7 +60,7 @@ export class NativeRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 export async function nativeRequest(path: string, body: object, ctrl: AbortController) {
-  const response = await fetch(apiPath(path), { method: 'POST', credentials: 'same-origin',
+  const response = await apiFetch(apiPath(path), { method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
   const data = await response.json().catch(() => null);
   if (!response.ok) {

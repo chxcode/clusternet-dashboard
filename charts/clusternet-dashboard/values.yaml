@@ -1,13 +1,47 @@
 image:
   repository: changxuan/clusternet-dashboard
-  tag: v0.2.0
+  tag: v0.3.0
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
 
+# Built-in login page. With an account configured, every dashboard API and
+# terminal waits for a signed-in session. Leave all three values empty only
+# when an authenticating gateway in front of the dashboard does this job.
+auth:
+  username: ""
+  password: "" # At least 8 characters. The chart keeps both values in a Secret.
+  # A Secret of this namespace with the keys username and password, instead of
+  # the two values above. Restart the Deployment after changing it.
+  existingSecret: ""
+
 labelEditing:
   enabled: false
   allowedHosts: [] # Additional public hostnames for authenticated reverse proxies.
+
+remoteDiagnostics:
+  enabled: false
+  existingSecret: "" # Must contain targets.json and gateway-key.
+  proxyRBAC: true # Disable when only listing SSH or portal connections.
+
+# Web SSH terminals on the nodes of child clusters. The dashboard reaches a
+# node through the Clusternet socket proxy with that child's deployer
+# credential, so enabling this lets it read child-cluster-deployer Secrets.
+# It needs to know who is asking: either the account of auth above, or an
+# authenticating gateway that shares a key with the dashboard.
+nodeTerminal:
+  enabled: false
+  operators: [] # Gateway identities that may open node terminals. Required behind a gateway.
+  gatewayKeySecret: "" # Secret holding gateway-key. Unused when remoteDiagnostics supplies it.
+  sshPort: 22
+
+# kubectl command window for child clusters, in the page. It uses the route,
+# the deployer credential and the access rule of nodeTerminal, and the gateway
+# key of nodeTerminal.gatewayKeySecret or remoteDiagnostics.
+childKubectl:
+  enabled: false # Read-only: refuses every write, exec, attach and proxy request.
+  write: false # Also allow what the deployer credential may change in a child.
+  operators: [] # Gateway identities that may open the window. Required behind a gateway.
 
 registrationOperations:
   deleteFailedRequests: false
@@ -34,9 +68,16 @@ rbac:
   create: true
 
 service:
+  # ClusterIP, NodePort, LoadBalancer or Auto. Auto is for clusters that may
+  # lack an ingress controller: it opens a NodePort when no Ingress leads to
+  # the dashboard (ingress.enabled is false, or the cluster has no
+  # IngressClass for it) and keeps ClusterIP otherwise. It requires auth above.
   type: ClusterIP
   port: 80
   targetPort: 8080
+  # A fixed port for NodePort and LoadBalancer, from the node port range of
+  # the cluster (30000-32767 by default). Empty lets Kubernetes pick one.
+  nodePort: ""
 
 ingress:
   enabled: false

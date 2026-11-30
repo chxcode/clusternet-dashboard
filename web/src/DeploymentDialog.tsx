@@ -8,6 +8,7 @@ import { pathForPage } from './routing';
 import { useResource } from './useResource';
 import './clusterLabels.css';
 import './deploymentDialog.css';
+import { apiFetch } from './session';
 
 type Target = { namespace: string; name: string; uid: string };
 type TargetMode = 'fixed' | 'selector' | 'all';
@@ -109,7 +110,7 @@ function DeploymentDialog({ chart, onClose }: { chart: HelmChart; onClose: () =>
         scope = { targetMode };
       }
       const payload = { name, ...scope, ...(creating ? { fingerprint: creating.fingerprint } : {}) };
-      const response = await fetch(path + (creating ? '/deployments' : '/deployment-preview'), {
+      const response = await apiFetch(path + (creating ? '/deployments' : '/deployment-preview'), {
         method: 'POST', credentials: 'same-origin', headers: jsonHeaders, body: JSON.stringify(payload), signal: controller.signal,
       });
       if (!response.ok) throw new Error(responseMessage(response.status));

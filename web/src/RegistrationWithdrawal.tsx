@@ -7,6 +7,7 @@ import type { Registration } from './api';
 import type { DataResult } from './useResource';
 import './clusterLabels.css';
 import './registrationWithdrawal.css';
+import { apiFetch } from './session';
 
 type Receipt = { name: string; uid: string; clusterID?: string; previous?: Registration[] };
 export function RegistrationReceipt({ receipt, result, refresh }: {
@@ -59,7 +60,7 @@ export function RegistrationWithdrawal({ row, onRefresh, onAccepted }: {
     if (submitting.current || error || typed !== row.name) return;
     submitting.current = true; setPending(true); setError('');
     try {
-      const response = await fetch(apiPath('/registrations/' + encodeURIComponent(row.name)), {
+      const response = await apiFetch(apiPath('/registrations/' + encodeURIComponent(row.name)), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid: row.uid, resourceVersion: row.resourceVersion, confirmName: typed }),
       });

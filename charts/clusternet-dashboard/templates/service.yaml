@@ -1,3 +1,8 @@
+{{- $type := include "clusternet-dashboard.serviceType" . -}}
+{{- $nodePort := toString .Values.service.nodePort -}}
+{{- if and $nodePort (not (regexMatch "^[1-9][0-9]{0,4}$" $nodePort)) -}}
+{{- fail "service.nodePort must be a port number" -}}
+{{- end -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -5,12 +10,15 @@ metadata:
   labels:
     {{- include "clusternet-dashboard.labels" . | nindent 4 }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ $type }}
   ports:
     - port: {{ .Values.service.port }}
       targetPort: http
       protocol: TCP
       name: http
+      {{- if and $nodePort (has $type (list "NodePort" "LoadBalancer")) }}
+      nodePort: {{ $nodePort }}
+      {{- end }}
   selector:
     app.kubernetes.io/name: {{ include "clusternet-dashboard.name" . }}
     app.kubernetes.io/instance: {{ .Release.Name }}

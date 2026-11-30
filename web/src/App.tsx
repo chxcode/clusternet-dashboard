@@ -1,10 +1,13 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Activity, Boxes, ChevronRight, CircleDot, GitFork, Layers3, LayoutDashboard, ListChecks, Menu, Network, RefreshCw, ScanHeart, ShieldCheck, Tag, Waypoints, X } from 'lucide-react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Activity, Boxes, ChevronRight, CircleDot, GitFork, Layers3, LayoutDashboard, ListChecks, LogOut, Menu, Network, RefreshCw, ScanHeart, ShieldCheck, Tag, Waypoints, X } from 'lucide-react';
 import { fetchClusters, fetchContext, fetchDiagnostics, fetchFeedInventories, fetchGlobalizations, fetchHelmReleases, fetchLocalizations, fetchManifests, fetchSubscriptionDetail, fetchSubscriptions, type Subscription } from './api';
 import { AppResources } from './AppResources';
 import { CatalogNavigation, DistributionCatalog, RegistrationCatalog, distributionView } from './ResourceCatalog';
 import { fetchBases, fetchHelmCharts, fetchRegistrations, fetchTriageStates } from './api';
 import { Releases } from './Releases';
+import { HostConnections } from './HostConnections';
+import { RemoteDiagnostics } from './RemoteDiagnostics';
+import { clusterListHref, sourceFromParams, type RemoteSource } from './remoteDiagnosticsApi';
 import { ClusterFilters, type ClusterFilterValue } from './ClusterFilters';
 import { ClusterList } from './ClusterList';
 import { DiagnosticsPanel } from './Diagnostics';
@@ -18,6 +21,8 @@ import { SubscriptionPicker } from './SubscriptionPicker';
 import { pageFromPath, pathForPage, type DashboardPage } from './routing';
 import { useResource, type DataResult } from './useResource';
 import { ThemeControls } from './ThemeControls';
+import { Login } from './Login';
+import { loginRequiredAtLoad, onLoginRequired, signOut } from './session';
 import './styles.css';
 
 const pages = [
@@ -36,10 +41,54 @@ function lastUpdate(sources: DataResult<unknown>[]) {
   return times.length ? new Date(Math.min(...times)).toLocaleTimeString('zh-CN', { hour12: false }) : undefined;
 }
 
+// The command window brings the terminal emulator, which other pages do not need.
+const KubectlTerminal = lazy(() => import('./KubectlTerminal').then(module => ({ default: module.KubectlTerminal })));
+
+function RemoteUnavailable({ message }: { message: string }) {
+  return <p className="workspace-message" role="status">{message}{' '}
+    <a className="inventory-link" href={clusterListHref()}>返回子集群列表</a></p>;
+}
+
+const clusterTitles: ReadonlyMap<string, string> = new Map([
+  ['remote', '子集群远程诊断'], ['terminal', 'kubectl 命令窗口'], ['hosts', '子集群主机连接'], ['registrations', '子集群注册'],
+  ['kubectl', '子集群 kubectl 命令'],
+]);
+
+function ClusterWorkspace({ view, source, revision, diagnostics, hosts, nodeTerminal, kubectl }: {
+  view: string; source?: RemoteSource; revision: number; diagnostics?: boolean; hosts?: boolean; nodeTerminal?: boolean; kubectl?: boolean;
+}) {
+  if (view === 'kubectl') {
+    if (!kubectl) return <RemoteUnavailable message="此工作区未启用 kubectl 命令窗口。" />;
+    if (!source || !('clusterId' in source)) return <RemoteUnavailable message="该链接缺少有效的目标子集群。" />;
+    return <Suspense fallback={<p className="workspace-message" role="status">正在加载命令窗口…</p>}>
+      <KubectlTerminal clusterId={source.clusterId} />
+    </Suspense>;
+  }
+  if (view === 'hosts') {
+    if (!hosts && !nodeTerminal) return <RemoteUnavailable message="此工作区未配置主机连接。" />;
+    if (!source || !('clusterId' in source)) return <RemoteUnavailable message="该链接缺少有效的目标子集群。" />;
+    return <HostConnections clusterId={source.clusterId} revision={revision} directory={!!hosts} nodeTerminal={!!nodeTerminal} />;
+  }
+  if (!diagnostics) return <RemoteUnavailable message="此工作区未启用子集群远程诊断。" />;
+  if (!source || (view === 'terminal' && !('clusterId' in source))) return <RemoteUnavailable message="该链接缺少有效的诊断目标。" />;
+  return <RemoteDiagnostics source={source} revision={revision} terminal={view === 'terminal'} />;
+}
+
+// A dashboard that requires a login shows its form first, and again as soon as
+// any request finds the login ended. The workspace is not kept behind the
+// form, so signing in starts a fresh one.
 export default function App() {
+  const [locked, setLocked] = useState(loginRequiredAtLoad);
+  useEffect(() => onLoginRequired(() => setLocked(true)), []);
+  if (locked) return <Login onDone={() => setLocked(false)} />;
+  return <Workspace onSignedOut={() => setLocked(true)} />;
+}
+
+function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const [location, setLocation] = useState(workspaceLocation);
   const [refresh, setRefresh] = useState(0);
   const [mobileNav, setMobileNav] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const url = new URL(location, window.location.origin);
   const page = pageFromPath(url.pathname);
@@ -54,14 +103,18 @@ export default function App() {
   const scope = context.data?.name ?? '';
   const overview = page === 'overview';
   const propagation = page === 'propagation-status';
-  const registrationPage = page === 'managed-clusters' && params.get('view') === 'registrations';
-  const title = registrationPage ? '子集群注册' : pages.find(item => item.id === page)!.label;
+  const clusterView = page === 'managed-clusters' ? params.get('view') : null;
+  const registrationPage = clusterView === 'registrations';
+  const hostDirectoryReady = clusterView === 'hosts' && context.data?.hostConnections === true;
+  const remotePage = clusterView === 'remote' || clusterView === 'terminal' || clusterView === 'hosts' || clusterView === 'kubectl';
+  const remoteSource = useMemo(() => sourceFromParams(new URL(location, window.location.origin).searchParams), [location]);
+  const title = clusterTitles.get(clusterView ?? '') || pages.find(item => item.id === page)!.label;
   const distributionTab = page === 'subscriptions' ? distributionView(params.get('view')) : undefined;
   const subscriptionList = page === 'subscriptions' && !distributionTab;
   const registrations = useResource(fetchRegistrations, ready && registrationPage, dataRevision, scope);
   const helmCharts = useResource(fetchHelmCharts, ready && distributionTab === 'helmcharts', dataRevision, scope);
   const bases = useResource(fetchBases, ready && distributionTab === 'bases', dataRevision, scope);
-  const clusters = useResource(fetchClusters, ready && (overview || (page === 'managed-clusters' && !registrationPage)), dataRevision, scope);
+  const clusters = useResource(fetchClusters, ready && (overview || (page === 'managed-clusters' && !registrationPage && !remotePage)), dataRevision, scope);
   const releases = useResource(fetchHelmReleases, ready && (overview || page === 'releases'), dataRevision, scope);
   const trackReleases = !!context.data?.releaseTriage;
   const deleteEnabled = !!context.data?.releaseDeletion;
@@ -93,7 +146,7 @@ export default function App() {
   const distributionSources = { globalizations, localizations, feedinventories: feedInventories, helmcharts: helmCharts, bases };
   const sourcesByPage: Record<DashboardPage, DataResult<unknown>[]> = {
     overview: [clusters, releases, subscriptions, ...materialSources],
-    'managed-clusters': registrationPage ? [registrations] : [clusters], releases: trackReleases ? [releases, followUp] : [releases],
+    'managed-clusters': remotePage ? [] : registrationPage ? [registrations] : [clusters], releases: trackReleases ? [releases, followUp] : [releases],
     subscriptions: distributionTab ? [distributionSources[distributionTab]] : [subscriptions, manifests],
     'propagation-status': selectedName ? [subscriptions, detail] : [subscriptions], diagnostics: [diagnostics],
   };
@@ -188,34 +241,42 @@ export default function App() {
             <ShieldCheck size={14} />{trackReleases || context.data?.chartVersionEditing || deleteEnabled || context.data?.chartDeployment || context.data?.chartSourceEditing || context.data?.nativePublishing || context.data?.failedRegistrationDeletion ? '操作已启用' : context.data?.labelEditing ? '标签编辑已启用' : '只读'}
           </span>
           <ThemeControls />
+          {context.data?.account && <button type="button" className={'theme-toggle' + (signOutFailed ? ' sign-out-failed' : '')}
+            aria-label="退出登录" title={signOutFailed ? '退出失败，请重试' : '退出登录（' + context.data.account + '）'}
+            onClick={async () => { if (await signOut()) onSignedOut(); else setSignOutFailed(true); }}>
+            <LogOut size={15} aria-hidden="true" /><span>{signOutFailed ? '退出失败，重试' : '退出'}</span>
+          </button>}
         </div>
       </header>
       <div className="page-inner">
         <header className="page-heading"><h1>{title}</h1><div className="refresh-controls">
-          <span aria-live="polite">{refreshLabel}</span>
+          {!remotePage && <span aria-live="polite">{refreshLabel}</span>}
           <button type="button" className="refresh-button" disabled={busy} onClick={() => setRefresh(n => n + 1)}>
             <RefreshCw size={14} className={busy ? 'spinning' : ''} />刷新
           </button>
         </div></header>
         {context.error && <p className="feedback-error" role="alert">无法更新父集群信息 · {context.error}</p>}
-        {!ready ? <section className="workspace-message"><Activity size={22} />
+        {!ready && !hostDirectoryReady ? <section className="workspace-message"><Activity size={22} />
           {context.loading ? '正在读取父集群配置…' : context.error ? '无法读取工作区，请重试刷新。' : '尚未配置 Kubernetes 客户端。配置父集群后重新启动服务即可查看数据。'}
         </section> : <>
           {overview && <Overview clusters={clusters} releases={releases} subscriptions={subscriptions} materials={materials} />}
-          {page === 'managed-clusters' && <CatalogNavigation clusters view={registrationPage ? 'registrations' : ''} />}
+          {page === 'managed-clusters' && !remotePage && <CatalogNavigation clusters view={registrationPage ? 'registrations' : ''} />}
           {registrationPage && <RegistrationCatalog result={registrations} deletionEnabled={context.data?.failedRegistrationDeletion} onRefresh={() => setRefresh(n => n + 1)} />}
-          {page === 'managed-clusters' && !registrationPage && <>
+          {remotePage && <ClusterWorkspace key={JSON.stringify([scope, remoteSource, clusterView])} view={clusterView}
+            source={remoteSource} revision={dataRevision} diagnostics={context.data?.remoteDiagnostics} hosts={context.data?.hostConnections}
+            nodeTerminal={context.data?.nodeTerminal} kubectl={!!context.data?.childKubectl} />}
+          {page === 'managed-clusters' && !registrationPage && !remotePage && <>
             <ClusterFilters clusters={clusters.data || []} value={clusterFilter} onChange={next => updateQuery({
               status: next.status === 'all' ? '' : next.status, app: next.app === 'all' ? '' : next.app, q: next.labelQuery,
             }, next.labelQuery !== clusterFilter.labelQuery)} />
-            <ClusterList key={JSON.stringify([scope, clusterFilter])} labelEditing={context.data?.labelEditing} onSaved={() => setRefresh(n => n + 1)} clusters={filterClusters(clusters.data || [], clusterFilter)}
+            <ClusterList key={JSON.stringify([scope, clusterFilter])} remoteDiagnostics={context.data?.remoteDiagnostics} hostConnections={context.data?.hostConnections || context.data?.nodeTerminal} childKubectl={!!context.data?.childKubectl} labelEditing={context.data?.labelEditing} onSaved={() => setRefresh(n => n + 1)} clusters={filterClusters(clusters.data || [], clusterFilter)}
               totalCount={clusters.data?.length} loading={clusters.data === undefined && clusters.loading}
               error={clusters.error} onClear={() => updateQuery({status:'',app:'',q:''})} />
           </>}
           {page === 'releases' && trackReleases && followUp.error && <p className="feedback-error" role="alert">工作台跟进记录读取失败 · {followUp.error}</p>}
           {page === 'releases' && trackReleases && !followUp.data && !followUp.error && <p role="status">正在读取工作台跟进记录…</p>}
           {page === 'releases' && <Releases key={scope} releases={releaseRows} error={releases.error}
-            triageEnabled={trackReleases && !!followUp.data && !followUp.error} onTriageSaved={refreshReleases}
+            remoteDiagnostics={context.data?.remoteDiagnostics} triageEnabled={trackReleases && !!followUp.data && !followUp.error} onTriageSaved={refreshReleases}
             deleteEnabled={deleteEnabled} onDeleted={refreshReleases} onRefresh={refreshReleases} releasesUpdatedAt={releases.updatedAt}
             revision={dataRevision} params={params} onQuery={updateQuery} />}
           {page === 'subscriptions' && <CatalogNavigation view={distributionTab} />}

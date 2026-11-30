@@ -27,6 +27,22 @@ rules:
       - descriptions
       - helmcharts
     verbs: ["get", "list", "watch"]
+  {{- if or (and .Values.remoteDiagnostics.enabled .Values.remoteDiagnostics.proxyRBAC) .Values.nodeTerminal.enabled .Values.childKubectl.enabled }}
+  - apiGroups: [""]
+    resources: ["users"]
+    resourceNames: ["clusternet"]
+    verbs: ["impersonate"]
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["userextras/clusternet-token"]
+    verbs: ["impersonate"]
+  {{- end }}
+  {{- if or .Values.nodeTerminal.enabled .Values.childKubectl.enabled }}
+  # The deployer credential of every registered child, in its own namespace.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["child-cluster-deployer"]
+    verbs: ["get"]
+  {{- end }}
   - apiGroups: ["authorization.k8s.io"]
     resources: ["selfsubjectaccessreviews"]
     verbs: ["create"]

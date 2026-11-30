@@ -8,6 +8,7 @@ import { apiPath } from './basePath';
 import type { HelmChart } from './api';
 import './clusterLabels.css';
 import './sourceFileEditor.css';
+import { apiFetch } from './session';
 
 const chartTemplate = `apiVersion: apps.clusternet.io/v1alpha1
 kind: HelmChart
@@ -54,7 +55,7 @@ function sourceIdentity(raw: string): DraftIdentity {
 
 async function sourceRequest(id: DraftIdentity, step: string, body: object, signal: AbortSignal) {
   const path = '/helmcharts/' + encodeURIComponent(id.namespace) + '/' + encodeURIComponent(id.name) + '/source' + step;
-  const response = await fetch(apiPath(path), { method: 'POST', credentials: 'same-origin', signal,
+  const response = await apiFetch(apiPath(path), { method: 'POST', credentials: 'same-origin', signal,
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));

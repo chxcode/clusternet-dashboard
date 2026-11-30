@@ -6,6 +6,7 @@ import { apiPath } from './basePath';
 import { useResource } from './useResource';
 import './clusterLabels.css';
 import './chartVersionEditor.css';
+import { apiFetch } from './session';
 
 type VersionImpact = {
   uid: string;
@@ -46,7 +47,7 @@ function VersionDialog({ chart, editable, onClose, onSaved }: {
   const [needsPreview, setNeedsPreview] = useState(false);
   const url = apiPath('/helmcharts/' + encodeURIComponent(chart.namespace) + '/' + encodeURIComponent(chart.name));
   const load = useCallback(async (signal: AbortSignal): Promise<VersionImpact> => {
-    const response = await fetch(url + '/version-impact', { signal, credentials: 'same-origin' });
+    const response = await apiFetch(url + '/version-impact', { signal, credentials: 'same-origin' });
     if (response.status === 403) throw new Error('读取权限不足，请核对 HelmChart 的读取权限和订阅的跨命名空间列表权限。');
     if (!response.ok) throw new Error(responseMessage(response.status));
     const impact: VersionImpact = await response.json();
@@ -74,7 +75,7 @@ function VersionDialog({ chart, editable, onClose, onSaved }: {
     setFailure('');
     try {
       const { uid, fingerprint, currentVersion } = impact;
-      const response = await fetch(url + '/version', {
+      const response = await apiFetch(url + '/version', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid, fingerprint, currentVersion, newVersion: next }),
       });
