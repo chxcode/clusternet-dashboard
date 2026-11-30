@@ -97,12 +97,12 @@ Do not expose the dashboard publicly without authentication.
 
 ## Install or upgrade with Helm
 
-Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.2.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
+Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.3.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.2.0 \
+  --version 0.3.0 \
   --namespace clusternet-system --create-namespace
 ```
 
