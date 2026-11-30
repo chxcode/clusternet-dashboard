@@ -93,12 +93,12 @@ Helm Chart 默认配置只读 RBAC。启用标签编辑会授予 ManagedCluster 
 
 ## 使用 Helm 安装或升级
 
-将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.3.0`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
+将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.3.1`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.3.0 \
+  --version 0.3.1 \
   --namespace clusternet-system --create-namespace
 ```
 
