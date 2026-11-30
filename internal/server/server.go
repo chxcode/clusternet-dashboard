@@ -6,9 +6,11 @@ import (
 	"html"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/chxcode/clusternet-dashboard/internal/config"
@@ -16,6 +18,10 @@ import (
 )
 
 type options struct {
+	login                      *login
+	remote                     *remoteDiagnostics
+	nodes                      *nodeTerminals
+	kubectl                    *kubectlTerminals
 	nativePublishing           bool
 	failedRegistrationDeletion bool
 	chartSourceEditing         bool
@@ -58,10 +64,14 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 	apiPrefix := cfg.BasePath + "/api"
 
 	mux.HandleFunc(apiPrefix+"/health", writeJSON(map[string]string{"status": "ok"}))
-	mux.HandleFunc(apiPrefix+"/context", writeJSON(map[string]any{
+	workspace := map[string]any{
 		"name": options.connection.Name, "inCluster": options.connection.InCluster,
 		"displayName": options.displayName, "configured": options.explorer != nil,
-		"version": config.BuildVersion(), "labelEditing": options.labelEditing && options.explorer != nil,
+		"remoteDiagnostics": options.remote != nil && options.explorer != nil && options.remote.access.HasRemoteDiagnostics(),
+		"hostConnections":   options.remote != nil && options.remote.access.HasHostConnections(),
+		"nodeTerminal":      options.nodes != nil,
+		"childKubectl":      options.kubectl.mode(),
+		"version":           config.BuildVersion(), "labelEditing": options.labelEditing && options.explorer != nil,
 		"releaseTriage":              options.releaseTriage && options.explorer != nil,
 		"releaseDeletion":            options.releaseDeletion && options.explorer != nil,
 		"nativePublishing":           options.nativePublishing && options.explorer != nil,
@@ -69,7 +79,35 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 		"chartSourceEditing":         options.chartSourceEditing && options.explorer != nil,
 		"chartDeployment":            options.chartDeployment && options.explorer != nil,
 		"chartVersionEditing":        options.chartVersionEditing && options.explorer != nil,
-	}))
+	}
+	mux.HandleFunc(apiPrefix+"/context", func(w http.ResponseWriter, r *http.Request) {
+		payload := workspace
+		if name := account(r); name != "" {
+			payload = maps.Clone(workspace)
+			payload["account"] = name
+		}
+		writeJSON(payload)(w, r)
+	})
+	if options.login != nil {
+		// Dashboards on one host share cookies across ports, so each
+		// listening port keeps its own.
+		if _, err := strconv.ParseUint(cfg.Port, 10, 16); err == nil {
+			options.login.cookie += "_" + cfg.Port
+		}
+		if cfg.BasePath != "" {
+			options.login.path = cfg.BasePath
+		}
+		mux.HandleFunc("POST "+apiPrefix+"/login", options.login.signIn)
+		mux.HandleFunc("POST "+apiPrefix+"/logout", options.login.signOut)
+	}
+	mux.HandleFunc("POST "+apiPrefix+"/remote-diagnostics/hosts", options.hostConnections)
+	mux.HandleFunc("POST "+apiPrefix+"/remote-diagnostics/nodes", options.clusterNodes)
+	mux.HandleFunc("GET "+apiPrefix+"/remote-diagnostics/ssh", options.nodeTerminal)
+	mux.HandleFunc("GET "+apiPrefix+"/remote-diagnostics/kubectl", options.kubectlTerminal)
+	for _, action := range []string{"target", "command", "pods", "events", "logs"} {
+		mux.HandleFunc("POST "+apiPrefix+"/remote-diagnostics/"+action, options.remoteDiagnosis(action))
+	}
+	mux.HandleFunc(apiPrefix+"/remote-diagnostics/", http.NotFound)
 	mux.HandleFunc(apiPrefix+"/helmrelease-events", helmReleaseEventsHandler(options.explorer))
 	mux.HandleFunc("GET "+apiPrefix+"/description-status", descriptionStatusHandler(options.explorer))
 	mux.HandleFunc("PATCH "+apiPrefix+"/clusters/{namespace}/{name}/labels", options.editClusterLabels)
@@ -106,9 +144,19 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 	mux.HandleFunc("GET "+apiPrefix+"/bases", catalogHandler(options.explorer, "bases", (*kube.Explorer).Bases))
 	mux.HandleFunc(apiPrefix+"/diagnostics", diagnosticsHandler(options.explorer))
 
-	mountStatic(mux, cfg)
-
-	return basePathGuard(cfg.BasePath, mux)
+	if options.login == nil {
+		mountStatic(mux, cfg, nil)
+		return basePathGuard(cfg.BasePath, mux)
+	}
+	// The page is served to everyone, and told whether to open with its
+	// login form.
+	mountStatic(mux, cfg, func(r *http.Request) string {
+		if _, session := options.login.session(r); session == nil {
+			return "required"
+		}
+		return ""
+	})
+	return basePathGuard(cfg.BasePath, options.login.guard(apiPrefix, mux))
 }
 
 func basePathGuard(basePath string, next http.Handler) http.Handler {
@@ -135,12 +183,22 @@ func hasUnsafePathSegments(path string) bool {
 	return false
 }
 
-func mountStatic(mux *http.ServeMux, cfg config.Config) {
+// mountStatic serves the built page. With a login, state reports what the
+// page should know about the visitor's session.
+func mountStatic(mux *http.ServeMux, cfg config.Config, state func(*http.Request) string) {
 	if cfg.StaticDir == "" {
 		return
 	}
 
 	prefix := cfg.BasePath + "/"
+	index := func(w http.ResponseWriter, r *http.Request, path string) {
+		login := ""
+		if state != nil {
+			login = state(r)
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		serveIndex(w, path, cfg.BasePath, login)
+	}
 	mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.NotFound(w, r)
@@ -164,7 +222,7 @@ func mountStatic(mux *http.ServeMux, cfg config.Config) {
 		}
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			if filepath.Base(candidate) == "index.html" {
-				serveIndex(w, candidate, cfg.BasePath)
+				index(w, r, candidate)
 				return
 			}
 			http.ServeFile(w, r, candidate)
@@ -173,7 +231,7 @@ func mountStatic(mux *http.ServeMux, cfg config.Config) {
 
 		indexPath := filepath.Join(cfg.StaticDir, "index.html")
 		if _, err := os.Stat(indexPath); err == nil {
-			serveIndex(w, indexPath, cfg.BasePath)
+			index(w, r, indexPath)
 			return
 		}
 
@@ -197,7 +255,7 @@ func isPathWithinBase(candidate string, base string) bool {
 	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
 }
 
-func serveIndex(w http.ResponseWriter, indexPath string, basePath string) {
+func serveIndex(w http.ResponseWriter, indexPath string, basePath string, login string) {
 	content, err := os.ReadFile(indexPath)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -205,7 +263,9 @@ func serveIndex(w http.ResponseWriter, indexPath string, basePath string) {
 	}
 
 	baseJSON, _ := json.Marshal(basePath)
+	loginJSON, _ := json.Marshal(login)
 	body := strings.ReplaceAll(string(content), `"%BASE_PATH%"`, string(baseJSON))
+	body = strings.ReplaceAll(body, `"%LOGIN_STATE%"`, string(loginJSON))
 	assetBase := html.EscapeString(basePath) + "/assets/"
 	body = strings.NewReplacer(`src="./assets/`, `src="`+assetBase, `href="./assets/`, `href="`+assetBase).Replace(body)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -43,7 +43,7 @@ func TestWorkspaceContextIdentifiesParentAndRunningBuild(t *testing.T) {
 				t.Fatalf("context response %d: %s", r.Code, r.Body.String())
 			}
 			want := map[string]any{"configured": tc.explorer != nil, "name": "in-cluster", "inCluster": true,
-				"displayName": "Example hub", "version": config.BuildVersion(), "labelEditing": false, "releaseTriage": false, "chartVersionEditing": false, "releaseDeletion": false, "chartDeployment": false, "chartSourceEditing": false, "nativePublishing": false, "failedRegistrationDeletion": false}
+				"displayName": "Example hub", "version": config.BuildVersion(), "labelEditing": false, "releaseTriage": false, "chartVersionEditing": false, "releaseDeletion": false, "chartDeployment": false, "chartSourceEditing": false, "nativePublishing": false, "failedRegistrationDeletion": false, "remoteDiagnostics": false, "hostConnections": false, "nodeTerminal": false, "childKubectl": ""}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("context = %#v, want %#v", got, want)
 			}

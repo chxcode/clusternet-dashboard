@@ -7,6 +7,7 @@
     <title>Clusternet Dashboard</title>
     <script>
       window.__CLUSTERNET_DASHBOARD_BASE_PATH__ = "%BASE_PATH%";
+      window.__CLUSTERNET_DASHBOARD_LOGIN__ = "%LOGIN_STATE%";
       // Apply explicit preferences before the stylesheet paints the workspace.
       try {
         const appearance = JSON.parse(localStorage.getItem("clusternet.appearance") || "{}");

@@ -1,5 +1,6 @@
 import { Fragment, useId, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Monitor, SquareTerminal, Terminal } from 'lucide-react';
+import { clusterListHref } from './remoteDiagnosticsApi';
 import type { Cluster } from './api';
 import { ClusterEvidence, ReportedTime } from './ClusterEvidence';
 import { ClusterLabels } from './ClusterLabels';
@@ -13,12 +14,15 @@ type ClusterListProps = {
   totalCount?: number;
   onClear?: () => void;
   labelEditing?: boolean;
+  remoteDiagnostics?: boolean;
+  hostConnections?: boolean;
+  childKubectl?: boolean;
   onSaved?: () => void;
 };
 
 const pageSize = 20;
 
-export function ClusterList({ clusters, loading, error, totalCount, onClear, labelEditing = false, onSaved }: ClusterListProps) {
+export function ClusterList({ clusters, loading, error, totalCount, onClear, labelEditing = false, remoteDiagnostics = false, hostConnections = false, childKubectl = false, onSaved }: ClusterListProps) {
   const [requestedPage, setPage] = useState(1);
   const [expanded, setExpanded] = useState('');
   const idPrefix = useId();
@@ -26,6 +30,7 @@ export function ClusterList({ clusters, loading, error, totalCount, onClear, lab
   const numPages = Math.max(1, Math.ceil(clusters.length / pageSize));
   const page = Math.min(requestedPage, numPages);
   const start = (page - 1) * pageSize;
+  const showOperations = remoteDiagnostics || hostConnections || childKubectl;
   const rows = [...clusters].sort((a, b) =>
     Number(a.online) - Number(b.online) || a.name.localeCompare(b.name) || (a.namespace ?? '').localeCompare(b.namespace ?? '')
   ).slice(start, start + pageSize);
@@ -49,7 +54,7 @@ export function ClusterList({ clusters, loading, error, totalCount, onClear, lab
         <>
           <table className="cw-table" aria-labelledby="cluster-list-title">
             <thead><tr><th scope="col">集群 / 命名空间</th><th scope="col">状态</th><th scope="col">版本</th>
-              <th scope="col">最近状态观测 <small>本地时间</small></th><th scope="col">标签</th></tr></thead>
+              <th scope="col">最近状态观测 <small>本地时间</small></th><th scope="col">标签</th>{showOperations && <th scope="col">远程运维</th>}</tr></thead>
             <tbody>
               {rows.map((cluster) => {
                 const key = `${cluster.namespace ?? ''}/${cluster.name}`;
@@ -70,9 +75,19 @@ export function ClusterList({ clusters, loading, error, totalCount, onClear, lab
                     {cluster.agentVersion && <small>Agent {cluster.agentVersion}</small>}</td>
                   <td data-label="最近状态观测"><ReportedTime value={cluster.lastObservedTime} /></td>
                   <td data-label="标签"><ClusterLabels key={cluster.uid} cluster={cluster} editable={labelEditing} onSaved={onSaved} /></td>
+                  {showOperations && <td data-label="远程运维">{cluster.clusterId
+                    ? <div className="cluster-operations">
+                      {/* The command window runs any kubectl command, so it replaces the read-only query page. */}
+                      {childKubectl && <a href={clusterListHref('kubectl', cluster.clusterId)} aria-label={'在 ' + cluster.name + ' 上运行 kubectl 命令'}>
+                        <SquareTerminal size={14} aria-hidden="true" />kubectl 命令</a>}
+                      {remoteDiagnostics && !childKubectl && <a href={clusterListHref('terminal', cluster.clusterId)} aria-label={cluster.name + ' 的 kubectl 命令窗口'}>
+                        <Terminal size={14} aria-hidden="true" />kubectl</a>}
+                      {hostConnections && <a href={clusterListHref('hosts', cluster.clusterId)} aria-label={cluster.name + ' 的主机连接'}>
+                        <Monitor size={14} aria-hidden="true" />主机连接</a>}
+                    </div> : <small>缺少注册 ID</small>}</td>}
                 </tr>
-                {isOpen && <tr className="cluster-detail-row" id={detailId}><td colSpan={5}>
-                  <ClusterEvidence cluster={cluster} />
+                {isOpen && <tr className="cluster-detail-row" id={detailId}><td colSpan={showOperations ? 6 : 5}>
+                  <ClusterEvidence cluster={cluster} remoteDiagnostics={remoteDiagnostics} />
                 </td></tr>}
                 </Fragment>;
               })}

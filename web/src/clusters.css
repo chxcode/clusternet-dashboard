@@ -111,3 +111,7 @@
   .cw-toolbar { gap: 8px; }
   .cw-toolbar .cw-search { flex-basis: 100%; }
 }
+
+.cluster-operations { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; }
+.cluster-operations a { display: inline-flex; align-items: center; gap: 5px; width: max-content; color: var(--accent); font-weight: 600; font-size: 12px; text-decoration: none; padding: 3px 0; }
+.cluster-operations a:hover, .cluster-operations a:focus-visible { text-decoration: underline; }

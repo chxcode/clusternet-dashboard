@@ -1,4 +1,5 @@
 import type { Cluster } from './api';
+import { remoteLink } from './remoteDiagnosticsApi';
 import { CopyButton } from './CopyButton';
 import { pathForPage } from './routing';
 import './clusterEvidence.css';
@@ -20,13 +21,14 @@ export function ReportedTime({ value }: { value?: string }) {
   return <time dateTime={value} title={value}>{Number.isNaN(timestamp.valueOf()) ? value : formatTime.format(timestamp)}</time>;
 }
 
-export function ClusterEvidence({ cluster }: { cluster: Cluster }) {
+export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Cluster; remoteDiagnostics?: boolean }) {
   const evidence = cluster.evidence;
   const conditions = evidence?.conditions ?? [];
   return (
     <section className="cluster-evidence" aria-label={`${cluster.name} 的集群诊断`}>
       <header>
         <h3>集群诊断</h3>
+        {remoteDiagnostics && cluster.clusterId && <a className="inventory-link remote-entry" href={remoteLink({ clusterId: cluster.clusterId })}>远程诊断</a>}
         <span>最近状态观测 · <ReportedTime value={cluster.lastObservedTime} /></span>
       </header>
       <div className="cluster-evidence-grid">

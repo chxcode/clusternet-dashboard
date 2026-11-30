@@ -59,13 +59,17 @@ func (o options) allowWorkspaceMutation(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	// The explicit Host allowlist protects local kubeconfig access from browser
-	// DNS rebinding. Ingress must preserve the public Host header.
+	// DNS rebinding. Ingress must preserve the public Host header. A dashboard
+	// on a NodePort is opened by node address, which no list can know ahead:
+	// a signed-in browser may address it by a literal IP. A rebound name never
+	// arrives as an address, and the session says who is asking.
 	host := strings.ToLower((&url.URL{Host: r.Host}).Hostname())
+	address := net.ParseIP(host)
 	origin, err := url.Parse(r.Header.Get("Origin"))
 	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") ||
 		!strings.EqualFold(origin.Host, r.Host) || origin.User != nil || origin.Path != "" ||
 		(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
-		(host != "localhost" && !net.ParseIP(host).IsLoopback() && !hosts[host]) {
+		(host != "localhost" && !address.IsLoopback() && !hosts[host] && (address == nil || account(r) == "")) {
 		http.Error(w, "untrusted request origin or host", http.StatusForbidden)
 		return false
 	}

@@ -1,0 +1,22 @@
+.ssh-terminal-heading, .ssh-terminal-title, .ssh-terminal-logout, .ssh-terminal-actions { display: flex; align-items: center; gap: 8px; }
+.ssh-terminal-heading { justify-content: space-between; }
+.ssh-terminal-content { padding: 16px 20px; display: grid; gap: 12px; min-width: 0; }
+.ssh-terminal-scope, .ssh-terminal-actions { display: flex; gap: 8px 22px; flex-wrap: wrap; }
+.ssh-terminal-scope span, .ssh-terminal-note { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.ssh-terminal-scope strong { color: var(--text); margin-inline-start: 3px; }
+.ssh-terminal-scope code { font-size: 12px; margin-inline-start: 3px; }
+.ssh-terminal-note, .ssh-terminal-error { margin: 0; }
+.ssh-terminal-error { color: var(--danger); overflow-wrap: anywhere; }
+.ssh-terminal-login { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.ssh-terminal-login label { display: grid; gap: 4px; min-width: 0; flex: 1 1 130px; font-size: 13px; }
+.ssh-terminal-login input { width: 100%; min-width: 0; box-sizing: border-box; color: var(--text); background: var(--surface); border: 1px solid var(--control-border); border-radius: 6px; padding: 7px 9px; font: inherit; }
+.ssh-terminal-submit { background: var(--accent-bg); border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ssh-terminal-submit:disabled { opacity: .6; cursor: default; }
+/* The terminal keeps a dark palette in both themes so ANSI colors stay legible. */
+.ssh-terminal-screen { height: min(60vh, 30rem); min-height: 14rem; min-width: 0; padding: 8px 4px 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: #11191d; overflow: hidden; }
+.ssh-terminal-screen:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.host-connections .ssh-terminal { margin: 16px clamp(10px, 2vw, 20px); }
+.kubectl-mode { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--control-border); color: var(--text-muted); }
+.kubectl-mode-write { color: var(--danger); border-color: var(--danger); background: var(--danger-bg); }
+.kubectl-edit { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); }
+.kubectl-edit code { font-size: 12px; overflow-wrap: anywhere; }

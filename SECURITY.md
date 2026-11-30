@@ -19,7 +19,30 @@ When reporting, include:
 
 - The default configuration is read-only. All visitors share the backend's Kubernetes identity. Restrict write routes at an authenticated gateway to the operators authorized to perform the corresponding action. Preserve the public `Host` header and configure the gateway's exact hostname under `labelEditing.allowedHosts` or `releaseOperations.allowedHosts`. Origin and host checks protect browser writes. The gateway authenticates the person making the request.
 - The browser never receives Kubernetes credentials.
-- The first version does not include built-in authentication. Deploy it behind a trusted network boundary or an identity-aware proxy.
+- The built-in login is optional and off by default. Without it the dashboard authenticates nobody: deploy it behind a trusted network boundary or an identity-aware proxy.
+
+### Built-in login
+
+With `auth.username` and `auth.password` in the chart, or `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` for a local process, the dashboard serves its page to anyone and everything else only to a browser that has signed in. The health probe stays open. The dashboard does not start with a password shorter than 8 characters.
+
+- It is one shared account. Everyone who knows the password acts with the dashboard's Kubernetes identity and may use every operation that is switched on, and the log cannot tell these people apart. Use an authenticating gateway where that matters.
+- The password is configuration. In a cluster it lives in a Secret, and whoever can read that Secret, or the environment of the Pod, can sign in. The process keeps a digest of it, takes it out of its own environment at startup and never logs it. A failed attempt is logged with the client address and without the name that was typed.
+- A session is a random 256-bit token in a cookie that is HttpOnly, `SameSite=Lax`, limited to the dashboard path and marked Secure on HTTPS. The server keeps only a digest of the token, in memory, for 12 hours. Signing out, a restart and a changed password end the session, and with it the requests and terminals it started.
+- Login and logout accept same-origin JSON requests only. After five failed attempts from one client address within ten minutes, that address is refused until they have aged, also with the right password. The address is the TCP peer, and forwarding headers are not trusted, so behind a proxy all visitors share one allowance: somebody who keeps guessing can keep others from signing in. The log shows it.
+- The dashboard does not terminate TLS. Serve it over HTTPS so that the password and the cookie are encrypted in transit. A NodePort (`service.type` `NodePort`, or `Auto` in a cluster without an ingress controller) is plain HTTP on every node: the password, the cookie and the keystrokes of a node terminal, SSH passwords among them, can be read on the network between the browser and the node. Use it on a network you trust.
+- The login is one more check. The same-origin, host and media-type checks of the write endpoints, and the gateway assertion of the diagnostics API, apply as before, with one exception. A signed-in browser may address the write endpoints by a literal IP address, so that a dashboard on a NodePort needs no list of node addresses. This does not reopen DNS rebinding: a rebound name reaches the server as that name, never as an address. Names still have to be listed, and without the login an address is refused.
+
+### Optional child-cluster diagnostics
+
+Node connection entries use a separate per-node reader list. SSH clients and HTTPS bastions authenticate the operator and enforce node login permissions. The host directory does not store SSH passwords or keys.
+
+The node terminal is off by default. When enabled, the dashboard reads each child’s `child-cluster-deployer` Secret on the parent and uses that credential, through the Clusternet socket proxy, to list the child’s nodes and Pods and to forward one connection to a node’s SSH port through a host-network Pod. It then relays an interactive shell to the operator, who must log in with an account of that node. The password is used for that one handshake and is not stored or logged. Keystrokes and terminal output are relayed without being recorded. The node’s host key is not pinned. Its fingerprint is shown and logged.
+
+With this feature the dashboard holds credentials that can administer every registered child, and it is a jump host to their nodes. Run it locally on a loopback address for a single operator, behind the built-in login, or behind the authenticated gateway with a short operator list. In a cluster it does not start without the login or the gateway key. Behind the login alone, the account that signed in is the operator on any host name, so that one password stands between the network and the SSH login of every node: choose a strong one and limit who can reach the dashboard. [Node terminal setup](docs/remote-diagnostics.md#web-terminal-on-child-nodes)
+
+The kubectl command window is also off by default and uses the same route and credential. Read-only, it refuses every write and every `exec`, `attach`, port forward and API proxy request. With `CHILD_KUBECTL_WRITE=true` an operator can change or delete anything in a child that its deployer credential allows, after confirming each changing command. The window runs kubectl only: no shell, no files of the dashboard host, no other cluster or identity. [Command window](docs/remote-diagnostics.md#kubectl-command-window-on-a-child)
+
+The diagnostics API requires an authenticated gateway assertion and a separate allowlist of users, child cluster IDs and namespaces. Its child ServiceAccount credentials are independent of the application deployer. Child logs and Kubernetes events can contain application data. Limit access and protect proxy headers and parent API audit records containing the child token. [Configuration and gateway requirements](docs/remote-diagnostics.md)
 
 ### Optional write permissions
 

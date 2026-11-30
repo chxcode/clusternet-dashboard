@@ -1,4 +1,5 @@
 import { apiPath } from './basePath';
+import { apiFetch } from './session';
 
 export type ResourceCondition = {
   type: string;
@@ -208,7 +209,7 @@ export type Diagnostics = {
 
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const url = apiPath(path);
-  const response = signal ? await fetch(url, { signal }) : await fetch(url);
+  const response = await apiFetch(url, signal && { signal });
   if (!response.ok) {
     const messages: Record<number, string> = {
       401: '集群身份验证失败', 403: '当前身份缺少读取权限', 404: '资源不存在',
@@ -261,6 +262,11 @@ export async function fetchSubscriptionDetail(namespace: string, name: string, s
 export const fetchDiagnostics = (signal?: AbortSignal) => getJSON<Diagnostics>('/diagnostics', signal);
 
 export type WorkspaceContext = {
+  account?: string; // who is signed in, on a dashboard that requires a login
+  remoteDiagnostics?: boolean;
+  hostConnections?: boolean;
+  nodeTerminal?: boolean;
+  childKubectl?: '' | 'readonly' | 'readwrite';
   chartDeployment?: boolean;
   nativePublishing?: boolean;
   failedRegistrationDeletion?: boolean;

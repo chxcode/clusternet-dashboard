@@ -1,4 +1,5 @@
 import { apiPath } from './basePath';
+import { apiFetch } from './session';
 
 export type LabelChange = { key: string; before: string | null; after: string | null };
 
@@ -7,7 +8,7 @@ export class LabelSaveError extends Error {
 }
 
 export async function saveClusterLabels(namespace: string, name: string, uid: string, changes: LabelChange[]) {
-  const response = await fetch(apiPath(`/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/labels`), {
+  const response = await apiFetch(apiPath(`/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/labels`), {
     method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uid, changes }),
   });

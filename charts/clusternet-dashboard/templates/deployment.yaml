@@ -1,3 +1,18 @@
+{{- $login := include "clusternet-dashboard.loginSecret" . -}}
+{{- /* The node terminal and the kubectl window reach children with the same credential. */ -}}
+{{- $terminals := or .Values.nodeTerminal.enabled .Values.childKubectl.enabled -}}
+{{- /* One gateway key serves every remote feature. */ -}}
+{{- $terminalKey := and $terminals (not .Values.remoteDiagnostics.enabled) .Values.nodeTerminal.gatewayKeySecret -}}
+{{- $gateway := or .Values.remoteDiagnostics.enabled $terminalKey -}}
+{{- if and $terminals (not $gateway) (not $login) -}}
+{{- fail "nodeTerminal and childKubectl need to know who is asking: set auth.username and auth.password, or nodeTerminal.gatewayKeySecret behind an authenticating gateway" -}}
+{{- end -}}
+{{- if and $login (gt (int .Values.replicaCount) 1) -}}
+{{- fail "the login keeps its sessions in the memory of one replica: set replicaCount to 1 together with auth" -}}
+{{- end -}}
+{{- if and .Values.childKubectl.write (not .Values.childKubectl.enabled) -}}
+{{- fail "childKubectl.write needs childKubectl.enabled" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,6 +27,13 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
+      {{- if and $login (not .Values.auth.existingSecret) }}
+      {{- /* A changed account restarts the Pod, which also ends every session
+             of the old one. The value is derived with scrypt: a plain hash
+             here would let anyone who can read Pods test passwords offline. */}}
+      annotations:
+        checksum/login: {{ derivePassword 1 "long" (toString .Values.auth.password) (toString .Values.auth.username) "clusternet-dashboard-login" | sha256sum | trunc 32 }}
+      {{- end }}
       labels:
         app.kubernetes.io/name: {{ include "clusternet-dashboard.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
@@ -29,7 +51,68 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- if or $gateway .Values.childKubectl.enabled }}
+          volumeMounts:
+            {{- if .Values.remoteDiagnostics.enabled }}
+            - name: remote-diagnostics
+              mountPath: /var/run/dashboard-diagnostics
+              readOnly: true
+            {{- else if $terminalKey }}
+            - name: node-terminal-gateway
+              mountPath: /var/run/dashboard-gateway
+              readOnly: true
+            {{- end }}
+            {{- if .Values.childKubectl.enabled }}
+            # Each command window keeps its kubectl files here until it closes.
+            - name: kubectl-sessions
+              mountPath: /tmp
+            {{- end }}
+          {{- end }}
           env:
+            {{- with $login }}
+            - name: DASHBOARD_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: username
+            - name: DASHBOARD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: password
+            {{- end }}
+            {{- if .Values.remoteDiagnostics.enabled }}
+            - name: REMOTE_DIAGNOSTICS_CONFIG
+              value: /var/run/dashboard-diagnostics/targets.json
+            - name: REMOTE_DIAGNOSTICS_GATEWAY_KEY_FILE
+              value: /var/run/dashboard-diagnostics/gateway-key
+            {{- end }}
+            {{- if .Values.nodeTerminal.enabled }}
+            - name: ENABLE_NODE_TERMINAL
+              value: "true"
+            {{- if $gateway }}
+            - name: NODE_TERMINAL_OPERATORS
+              value: {{ required "nodeTerminal.operators must list at least one gateway identity" (join "," .Values.nodeTerminal.operators) | quote }}
+            {{- end }}
+            - name: NODE_TERMINAL_SSH_PORT
+              value: {{ .Values.nodeTerminal.sshPort | quote }}
+            {{- end }}
+            {{- if .Values.childKubectl.enabled }}
+            - name: ENABLE_CHILD_KUBECTL
+              value: "true"
+            {{- if .Values.childKubectl.write }}
+            - name: CHILD_KUBECTL_WRITE
+              value: "true"
+            {{- end }}
+            {{- if $gateway }}
+            - name: CHILD_KUBECTL_OPERATORS
+              value: {{ required "childKubectl.operators must list at least one gateway identity" (join "," .Values.childKubectl.operators) | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $terminalKey }}
+            - name: REMOTE_DIAGNOSTICS_GATEWAY_KEY_FILE
+              value: /var/run/dashboard-gateway/gateway-key
+            {{- end }}
             {{- if .Values.releaseOperations.triage }}
             - name: ENABLE_RELEASE_TRIAGE
               value: "true"
@@ -95,3 +178,30 @@ spec:
               port: http
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if or $gateway .Values.childKubectl.enabled }}
+      volumes:
+        {{- if .Values.remoteDiagnostics.enabled }}
+        - name: remote-diagnostics
+          secret:
+            secretName: {{ required "remoteDiagnostics.existingSecret must name an existing Secret" .Values.remoteDiagnostics.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: targets.json
+                path: targets.json
+              - key: gateway-key
+                path: gateway-key
+        {{- else if $terminalKey }}
+        - name: node-terminal-gateway
+          secret:
+            secretName: {{ .Values.nodeTerminal.gatewayKeySecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: gateway-key
+                path: gateway-key
+        {{- end }}
+        {{- if .Values.childKubectl.enabled }}
+        - name: kubectl-sessions
+          emptyDir:
+            sizeLimit: 256Mi
+        {{- end }}
+      {{- end }}

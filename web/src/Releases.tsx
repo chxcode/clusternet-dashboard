@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { fetchDescriptionStatus, type HelmRelease } from './api';
+import { remoteLink } from './remoteDiagnosticsApi';
 import { useResource } from './useResource';
 import { ReleaseEvents } from './ReleaseEvents';
 import { canDeleteRelease, ReleaseDelete, useReleaseDeletion, type ReleaseDeletion } from './ReleaseDelete';
@@ -15,6 +16,7 @@ type ReleasesProps = {
   error?: string;
   revision?: number;
   releasesUpdatedAt?: number;
+  remoteDiagnostics?: boolean;
   triageEnabled?: boolean;
   onTriageSaved?: () => void;
   deleteEnabled?: boolean;
@@ -57,8 +59,8 @@ function DescriptionEvidence({ namespace, owner, revision }: { namespace: string
   </section>;
 }
 
-function ReleaseDetail({ release, revision, releasesUpdatedAt, onClose, triageEnabled, onTriageSaved, deleteEnabled, deletion, selectedPath, onRefresh }: {
-  release?: HelmRelease; revision: number; onClose: () => void; triageEnabled: boolean; onTriageSaved?: () => void;
+function ReleaseDetail({ release, remoteDiagnostics, revision, releasesUpdatedAt, onClose, triageEnabled, onTriageSaved, deleteEnabled, deletion, selectedPath, onRefresh }: {
+  release?: HelmRelease; remoteDiagnostics: boolean; revision: number; onClose: () => void; triageEnabled: boolean; onTriageSaved?: () => void;
   deleteEnabled: boolean; deletion: ReleaseDeletion; selectedPath: string; releasesUpdatedAt?: number; onRefresh?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -104,6 +106,7 @@ function ReleaseDetail({ release, revision, releasesUpdatedAt, onClose, triageEn
               <h4>HelmRelease 回报</h4>
               <p>{release.description || '控制器未回报原因。'}</p>
             </section>
+            {remoteDiagnostics && <ReleaseDiagnosticLink release={release} />}
             {release.namespace && release.descriptionOwner &&
               <DescriptionEvidence namespace={release.namespace} owner={release.descriptionOwner} revision={revision} />}
             {releasePhaseGroup(release.phase) === 'failed' && <ReleaseRecovery release={release} />}
@@ -144,7 +147,14 @@ function ReleaseDetail({ release, revision, releasesUpdatedAt, onClose, triageEn
   );
 }
 
-export function Releases({ releases, error, revision = 0, releasesUpdatedAt, triageEnabled = false, onTriageSaved, deleteEnabled = false, onDeleted, onRefresh, params, onQuery }: ReleasesProps) {
+function ReleaseDiagnosticLink({ release }: { release: HelmRelease }) {
+  if (releasePhaseGroup(release.phase) !== 'failed' || !release.namespace || !release.uid) return null;
+  return <a className="inventory-link remote-entry" href={remoteLink({ releaseNamespace: release.namespace, releaseName: release.name, releaseUID: release.uid })}>
+    远程诊断 <ArrowRight size={13} aria-hidden="true" />
+  </a>;
+}
+
+export function Releases({ releases, remoteDiagnostics = false, error, revision = 0, releasesUpdatedAt, triageEnabled = false, onTriageSaved, deleteEnabled = false, onDeleted, onRefresh, params, onQuery }: ReleasesProps) {
   const deletion = useReleaseDeletion(onDeleted);
   const phase = params.get('phase') || 'all';
   const query = params.get('q') || '';
@@ -204,6 +214,7 @@ export function Releases({ releases, error, revision = 0, releasesUpdatedAt, tri
                     <td>
                       <button type="button" className="release-open" aria-haspopup="dialog" onClick={() => onQuery({ namespace: item.namespace || '', name: item.name })}>{item.name}</button>
                       <small>{item.namespace || '命名空间未提供'}</small>
+                      {remoteDiagnostics && <ReleaseDiagnosticLink release={item} />}
                     </td>
                     <td><Status phase={item.phase} />{item.triage && <small>跟进 · {triageLabels[item.triage]}</small>}</td>
                     <td>{item.clusterName || '—'}</td>
@@ -228,7 +239,7 @@ export function Releases({ releases, error, revision = 0, releasesUpdatedAt, tri
           {releases.length === 0 ? '当前没有 HelmRelease。' : <>没有匹配的发布（共 {releases.length} 条）。 <button type="button" className="inventory-inline" onClick={clearFilters}>清除筛选</button></>}
         </div>
       ))}
-      {selectedName && releases && <ReleaseDetail key={selectedNamespace + '/' + selectedName} release={selected || undefined}
+      {selectedName && releases && <ReleaseDetail key={selectedNamespace + '/' + selectedName} release={selected || undefined} remoteDiagnostics={remoteDiagnostics}
         deleteEnabled={deleteEnabled && !error} deletion={deletion} selectedPath={selectedNamespace + '/' + selectedName} releasesUpdatedAt={releasesUpdatedAt} onRefresh={onRefresh}
         revision={revision} triageEnabled={triageEnabled} onTriageSaved={onTriageSaved} onClose={() => onQuery({ name: '', namespace: '' }, true)} />}
     </section>

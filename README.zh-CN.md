@@ -12,6 +12,8 @@ Clusternet Dashboard 是面向 [Clusternet](https://github.com/clusternet/cluste
 - **控制面是否正常？** 查看 Clusternet API 资源、控制面 Deployment 的状态条件，以及面板读取各类资源的权限。
 - **集群如何注册，哪些配置会下发给它？** 查看注册审批结果、订阅的标签选择器、分发资源和覆盖规则。
 
+子集群列表的「远程运维」一栏提供可选的入口。「kubectl 命令」打开命令窗口，在网页里对子集群执行真实的 kubectl 命令；「主机连接」列出子集群的节点，可经 Clusternet 代理直接在网页终端里用节点账号登录，也可打开节点的 SSH 客户端或堡垒机资产页；经认证网关部署时，「kubectl」可在授权命名空间内查询 Pod、事件和日志。从失败发布也能直接查看关联 Pod 的事件和上一次容器日志。这些入口默认关闭，管理员可分别指定命名空间和节点的访问人员。[配置示例与命令说明](docs/remote-diagnostics.md)
+
 ## 界面预览
 
 以下截图均来自模拟环境。总览中，12 个子集群有 11 个在线，23 个 Helm 发布有 2 个失败。同一页可以看到失败的发布名称、上报原因和各订阅的分发进度。
@@ -45,13 +47,49 @@ Clusternet Dashboard 是面向 [Clusternet](https://github.com/clusternet/cluste
 
 </details>
 
+<details>
+<summary>从子集群列表进入远程运维</summary>
+
+开启远程运维后，子集群列表多出「远程运维」一栏。图中每个子集群都可以打开 kubectl 命令窗口，或进入主机连接查看节点。
+
+![子集群列表，每行的远程运维一栏有 kubectl 命令和主机连接两个入口](docs/screenshots/remote-operations.png)
+
+</details>
+
+<details>
+<summary>在网页终端里登录子集群的节点</summary>
+
+「主机连接」列出子集群的节点。网页终端经 Clusternet 代理和节点上的主机网络 Pod 连到节点的 SSH 端口，用节点自己的账号登录。页面上会显示转发连接的 Pod 和节点主机密钥的指纹。
+
+![子集群的节点列表，以及其中一个节点上已登录的网页终端](docs/screenshots/node-terminal.png)
+
+</details>
+
+<details>
+<summary>在命令窗口里对子集群执行 kubectl</summary>
+
+命令窗口运行真实的 kubectl。图中的窗口允许修改，修改类命令在执行前要求确认。
+
+![kubectl 命令窗口里的两条查询结果，以及重启 DaemonSet 前的确认提示](docs/screenshots/kubectl-window.png)
+
+</details>
+
+<details>
+<summary>用账号登录面板</summary>
+
+配置账号后，打开面板先看到登录页，所有接口和终端只对已登录的浏览器开放。
+
+![面板的登录页](docs/screenshots/login.png)
+
+</details>
+
 ## 安全与权限
 
 浏览器向面板后端请求数据。Kubernetes 凭证保存在后端，由后端访问 Kubernetes API。本地开发使用 kubeconfig，部署在集群内时使用 ServiceAccount。
 
 Helm Chart 默认配置只读 RBAC。启用标签编辑会授予 ManagedCluster 的 `patch` 权限。启用发布跟进会授予部署命名空间中一个指定 ConfigMap 的 `get` 和 `patch` 权限。启用版本修改会授予跨命名空间的 HelmChart `patch` 权限。启用失败发布删除会单独授予跨命名空间删除单个 HelmRelease 的 `delete` 权限，不授予 `deletecollection`。部署 Chart 的独立开关会授予 Subscription 的 `create` 权限。原生 YAML 发布和注册请求撤销也有各自的 RBAC 开关。同一部署的所有访问者共用这套 Kubernetes 身份，请通过网关将每项已开启的操作限定给有相应权限的人员。详见[安全政策](SECURITY.md)。
 
-当前版本未内置用户认证。请将面板部署在 VPN、私有 Ingress 或具备身份认证的网关后面。通过公网提供访问时，请先配置身份认证。
+可以开启内置的[登录](#登录)，让所有接口和终端都要先用一个账号登录。未开启时面板自身不做用户认证，请部署在 VPN、私有 Ingress 或具备身份认证的网关后面。通过公网提供访问时，请先配置身份认证。
 
 ## 使用 Helm 安装或升级
 
@@ -81,7 +119,46 @@ ingress:
   path: /clusternet
 ```
 
+集群里没有 Ingress 控制器时，可以让 Service 在每个节点上开放一个端口。`service.type: Auto` 在没有 Ingress 通向面板时打开这个 NodePort，也就是 `ingress.enabled` 为 false，或者集群里没有对应的 IngressClass；其余情况保持 ClusterIP。这样同一份配置文件可以用在两类集群上。`Auto` 要求同时开启[登录](#登录)。
+
+```yaml
+service:
+  type: Auto       # 也可以写 NodePort，不做判断直接开放端口
+  nodePort: 30080  # 可选；不写时由 Kubernetes 分配一个空闲端口，之后保持不变
+auth:
+  username: admin
+  password: "<至少 8 个字符>"
+```
+
+用 `http://<节点地址>:<端口>/clusternet/` 打开面板。安装结束后 Helm 会打印查询这两个值的命令。
+
+- Helm 只有在真正安装或升级时才能看到集群里的 IngressClass，执行安装的账号需要有列出它们的权限。`helm template`、客户端 dry-run 以及离线渲染 Chart 的工具看不到集群，开启了 Ingress 时会保持 ClusterIP，这类场景请直接写 `NodePort`。设置了 `ingress.ingressClassName` 时，`Auto` 只认这个名字的 IngressClass。
+- NodePort 是明文 HTTP。面板密码、会话 Cookie 和在节点终端里输入的内容都不加密，请只在可信的网络里使用。
+- 用节点地址访问时，写操作只对已登录的浏览器开放。用指向节点的域名访问时，仍需把域名写进 `allowedHosts`，做法与[经过网关访问](#父集群显示名称与可选操作)相同。
+
 从发布版本的源码安装时，把 OCI 地址替换为 `./charts/clusternet-dashboard`，移除 `--version`。源码 Chart 已固定使用配套的发布镜像。[Chart 默认配置](charts/clusternet-dashboard/values.yaml)
+
+### 登录
+
+配置一个账号后，打开面板先看到登录页，所有接口和终端只对已登录的浏览器开放。
+
+```yaml
+auth:
+  username: admin
+  password: "<至少 8 个字符>"
+```
+
+Chart 会把这两个值存进一个 Secret 再交给面板。不想把密码写进 values 文件时，自行创建带 `username` 和 `password` 两个键的 Secret，把名称填到 `auth.existingSecret`；修改这个 Secret 后需要重启 Deployment。本地运行二进制时从环境变量读取账号：
+
+```sh
+DASHBOARD_USERNAME=admin DASHBOARD_PASSWORD='<密码>' KUBE_CONTEXT=<父集群 context> STATIC_DIR=web/dist go run ./cmd/clusternet-dashboard
+```
+
+- 一次登录有效 12 小时。退出登录、修改密码、重启面板都会让它失效，由它打开的终端也随之关闭。
+- 登录状态保存在单个副本的内存里，因此配置了 `auth` 时 Chart 不接受多于一个副本。
+- 同一个客户端地址十分钟内登录失败五次后，在这些失败记录过期前不再受理该地址的登录，密码正确也一样。经过 Ingress 或 NodePort 时，所有访问者通常共用一个地址。
+- 请通过 HTTPS 提供访问，让密码和会话 Cookie 在传输中加密。
+- 这是一个共用账号，日志里所有操作都记在它名下。需要区分操作人时，请在前面放置带身份认证的网关。[登录保护的范围](SECURITY.md#built-in-login)
 
 ### 父集群显示名称与可选操作
 
@@ -136,7 +213,7 @@ registrationOperations:
 
 删除后可按 cluster ID 查找新请求。上游 v0.14.0、v0.18.1 的 agent 在等待批准期间会轮询旧请求；若删除后没有新请求，需要由子集群运维让 agent 重新进入注册流程，例如修正配置后重启 agent。同名请求的新 UID 表示新一轮申请，最终以 Approved 及对应 ManagedCluster 为准。[上游注册说明](https://clusternet.io/docs/tutorials/cluster-management/checking-cluster-registration/)
 
-写入接口接受来自回环地址或已配置主机名的同源 JSON 请求。Chart 会将所配置的 Ingress 主机名加入已启用功能的允许列表。如果通过其他网关访问，请用 `labelEditing.allowedHosts` 配置标签编辑的主机名，用 `releaseOperations.allowedHosts` 配置发布操作、原生 YAML 发布和注册请求撤销的主机名。本地运行二进制时，对应环境变量分别为 `LABEL_EDITING_ALLOWED_HOSTS` 和 `WORKSPACE_WRITE_ALLOWED_HOSTS`。网关需保留请求的 `Host` 头。
+写入接口接受来自回环地址或已配置主机名的同源 JSON 请求。已通过内置登录页登录的浏览器，也可以直接用 IP 地址访问这些接口，例如经由 NodePort。Chart 会将所配置的 Ingress 主机名加入已启用功能的允许列表。如果通过其他网关访问，请用 `labelEditing.allowedHosts` 配置标签编辑的主机名，用 `releaseOperations.allowedHosts` 配置发布操作、原生 YAML 发布和注册请求撤销的主机名。本地运行二进制时，对应环境变量分别为 `LABEL_EDITING_ALLOWED_HOSTS` 和 `WORKSPACE_WRITE_ALLOWED_HOSTS`。网关需保留请求的 `Host` 头。
 
 ## 如何贡献
 
@@ -154,6 +231,8 @@ registrationOperations:
 
 ```text
 GET /api/health
+POST /api/login
+POST /api/logout
 GET /api/context
 GET /api/namespaces
 GET /api/events
@@ -189,6 +268,8 @@ GET /api/helmrelease-events?namespace={namespace}&uid={uid}
 GET /api/description-status?namespace={namespace}&name={name}&uid={uid}
 GET /api/diagnostics
 ```
+
+配置了[登录](#登录)后，除前三个接口外，其余接口在浏览器登录前一律返回 HTTP 401，并带响应头 `X-Dashboard-Login: required`。从面板自身的页面向 `login` 提交 JSON 格式的 `username` 和 `password`，即可取得会话 Cookie。
 
 提交跟进状态时传入 `uid`、`incident`、`before` 和 `state`。其中 `incident` 取失败 HelmRelease 返回的 `triageIncident`，状态可选 `open`、`investigating`、`resolved`。更改版本时，先从影响预览读取 `uid`、`currentVersion` 和 `fingerprint`，再附上 `newVersion` 提交。遇到 HTTP 409 时，请重新读取并确认。
 
