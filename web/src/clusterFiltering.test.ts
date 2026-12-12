@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterClusters } from './clusterFiltering';
+import { clusterURL, filterClusters, matchesCluster } from './clusterFiltering';
 
 describe('filterClusters', () => {
   it('keeps unknown readiness distinct while linking both groups from the overview', () => {
@@ -28,4 +28,15 @@ describe('filterClusters', () => {
     expect(filterClusters(data, { status: 'all', app: 'all', labelQuery: ' CHILD-wes ' })).toEqual([data[1]]);
     expect(filterClusters(data, { status: 'online', app: 'all', labelQuery: 'tenant-RED' })).toEqual([data[0]]);
   });
+});
+
+it('retains the exact cluster identity across links and rejects conflicting registration IDs', () => {
+  const params = new URL(clusterURL({name:'edge-1',namespace:'a',clusterId:'original'}), 'https://dashboard.invalid').searchParams;
+  expect(params.get('inspect')).toBe('a/edge-1');
+  expect(matchesCluster(params,'edge-1','a','original')).toBe(true);
+  expect(matchesCluster(params,'edge-1','a','replacement')).toBe(false);
+  expect(matchesCluster(params,'edge-10','a','original')).toBe(false);
+  expect(matchesCluster(params,'edge-1','another','original')).toBe(false);
+  expect(matchesCluster(params,undefined,'a','original')).toBe(false);
+  expect(matchesCluster(params,'edge-1','a')).toBe(true);
 });

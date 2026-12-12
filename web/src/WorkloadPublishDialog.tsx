@@ -1,3 +1,4 @@
+import { ReplicationNote } from './ReplicationNote';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -20,6 +21,7 @@ function Resources({ resources }: { resources: PlanResource[] }) {
 }
 function Preview({ plan }: { plan: Plan }) {
   return <section aria-label="发布预览">
+    <ReplicationNote preview />
     <h3>源文件变更 · {plan.resources.length}</h3><Resources resources={plan.resources}/>
     <h3>{actionText[plan.subscriptionAction]}订阅 · {plan.namespace}/{plan.name}</h3>
     <p>{plan.targetMode === 'all' ? '持续覆盖所有已注册及后续注册的集群。' : <>持续按标签匹配 <code>{plan.selector}</code>，后续符合条件的集群也会加入候选范围。</>}</p>
@@ -182,6 +184,7 @@ export function WorkloadPublishDialog({ origin: initial, onClose, onPublished }:
             <label>目标范围<select value={mode} onChange={e => setMode(e.target.value as Mode)}><option value="selector">按标签持续匹配</option><option value="all">全部集群（持续）</option></select></label>
             {mode === 'selector' && <label>标签选择器<input value={selector} onChange={e => setSelector(e.target.value)} placeholder="例如 region=east"/></label>}
           </fieldset>
+          <ReplicationNote />
           {mode === 'selector' && <WorkloadLabelPicker selector={selector} onChange={setSelector} disabled={!!busy}/>}
           <p className="label-target">{origin.type === 'source' ? '此源当前无直接引用，可创建订阅分发。' : '源文件与订阅使用相同的命名空间。'} 最多 16 份文件，合计 256 KiB。订阅名称最多 52 个字符。</p>
         </>}

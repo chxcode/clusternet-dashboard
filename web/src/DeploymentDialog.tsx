@@ -1,3 +1,4 @@
+import { ReplicationNote } from './ReplicationNote';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
@@ -57,7 +58,7 @@ function ClusterIdentity({ clusterId, uid }: { clusterId?: string; uid?: string 
   return <><small>集群 ID {clusterId || '未提供'}</small><small>对象 UID {uid || '未提供'}</small></>;
 }
 
-function DeploymentDialog({ chart, onClose }: { chart: HelmChart; onClose: () => void }) {
+export function DeploymentDialog({ chart, onClose }: { chart: HelmChart; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [revision, setRevision] = useState(0);
@@ -147,9 +148,9 @@ function DeploymentDialog({ chart, onClose }: { chart: HelmChart; onClose: () =>
     </> : <>
       {preview ? <section aria-label="部署预览">
         <h3>部署预览</h3>
+        <ReplicationNote preview />
         <dl className="deploy-facts">
           <dt>新订阅</dt><dd>{preview.namespace}/{preview.name}</dd>
-          <dt>分发策略</dt><dd>全量复制（Replication）</dd>
           <dt>目标范围</dt><dd>{modes[targetMode]}</dd>
           {targetMode === 'selector' && <><dt>标签选择器</dt><dd><code>{preview.selector}</code></dd></>}
           <dt>Chart 版本</dt><dd>{preview.chartVersion || '未指定'}</dd>
@@ -180,6 +181,7 @@ function DeploymentDialog({ chart, onClose }: { chart: HelmChart; onClose: () =>
           placeholder="例如 web-canary" autoComplete="off" spellCheck={false} /></label>
         <small>订阅命名空间 · {chart.namespace}</small>
         {name && !validName && <p className="label-error" role="alert">名称须为小写 DNS 子域名，最长 52 个字符，以便控制器生成派生资源名称。</p>}
+        <ReplicationNote />
         <label className="deploy-input deploy-mode">目标范围
           <select value={targetMode} onChange={event => {
             setTargetMode(event.target.value as TargetMode); setSelected([]); setError(''); setUncertain(false);

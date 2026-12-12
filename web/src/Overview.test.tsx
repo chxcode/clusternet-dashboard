@@ -31,7 +31,7 @@ describe('Overview', () => {
     expect(metrics.getByRole('link', { name: /在线子集群.*1.*共 2/ })).toHaveAttribute('href', expect.stringMatching(/clusters\?status=online$/));
     expect(metrics.getByRole('link', { name: /失败发布.*1/ })).toHaveAttribute('href', expect.stringMatching(/releases\?phase=failed$/));
     expect(metrics.getByRole('link', { name: /等待中的发布.*1/ })).toHaveAttribute('href', expect.stringMatching(/releases\?phase=pending$/));
-    const failure = within(screen.getByRole('region', { name: '失败发布' }));
+    const failure = within(screen.getByRole('region', { name: 'Helm 失败发布' }));
     const href = failure.getByRole('link', { name: /failed-a.*控制器未回报原因.*edge-a/ }).getAttribute('href')!;
     const params = new URL(href, 'http://localhost').searchParams;
     expect([params.get('namespace'), params.get('name')]).toEqual(['team-a', 'failed-a']);
@@ -86,4 +86,13 @@ describe('Overview', () => {
     expect(screen.getByText('集群或订阅读取失败，暂时无法统计绑定覆盖数。')).toBeVisible();
     expect(screen.queryByText(/其中 0 个至少绑定/)).toBeNull();
   });
+});
+
+it('differentiates Helm statistics and exposes the exact affected cluster and resource coverage', () => {
+  render(<Overview {...sources} clusters={ready([{name:'edge-1',namespace:'hub',online:false,status:'Unknown',
+    evidence:{capacity:{cpu:'2000m'},allocatable:{memory:'1G'}}}])}/>);
+  expect(screen.getByRole('region',{name:'资源总量'})).toHaveTextContent('2 核');
+  expect(screen.getByText('1.00 GB')).toBeVisible();
+  expect(screen.getByRole('link',{name:/edge-1/})).toHaveAttribute('href',expect.stringContaining('clusterNamespace=hub'));
+  expect(screen.getByText('Helm 失败发布')).toBeVisible();
 });

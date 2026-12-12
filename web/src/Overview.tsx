@@ -1,4 +1,7 @@
-import { ArrowRight, ChevronRight, CircleAlert, Clock3, Server, ServerOff, type LucideIcon } from 'lucide-react';
+import { Environment } from './Environment';
+import { CapacityPanel } from './CapacityPanel';
+import { ClusterAttention } from './ClusterAttention';
+import { ArrowRight, ChevronRight, CircleAlert, Clock3, Server, Boxes, type LucideIcon } from 'lucide-react';
 import type { Cluster, HelmRelease, Subscription } from './api';
 import { releasePhaseGroup } from './releasePhase';
 import { pathForPage, type DashboardPage } from './routing';
@@ -124,12 +127,12 @@ function ReleaseDistribution({ releases, counts }: {
 
   return (
     <section className="ov-panel" aria-label="发布状态分布">
-      <header className="ov-panel-head"><h2>发布状态分布</h2></header>
+      <header className="ov-panel-head"><h2>Helm 发布分布</h2><span className="ov-total">共 {releases.data ? total : "—"} 项</span></header>
       <SourceNotice source={releases} />
       {releases.data && (
         <div className="ov-distribution">
-          <div className="ov-ring" style={total ? { background: `conic-gradient(${stops.join(', ')})` } : undefined}>
-            <div><strong>{total.toLocaleString()}</strong><small>发布总数</small></div>
+          <div className="ov-ring" style={total ? { background: `linear-gradient(90deg, ${stops.join(', ')})` } : undefined}>
+
           </div>
           <ul className="ov-legend">
             {phases.filter(phase => phase.value !== 'other' || counts.other > 0).map(phase => (
@@ -151,12 +154,12 @@ function FailedReleases({ releases, failures }: { releases: DataResult<HelmRelea
   const preview = [...failures].sort((a, b) =>
     Number(Boolean(b.description?.trim())) - Number(Boolean(a.description?.trim())) ||
     (a.namespace ?? '').localeCompare(b.namespace ?? '') || a.name.localeCompare(b.name)
-  ).slice(0, 4);
+  ).slice(0, 3);
 
   return (
-    <section className="ov-panel" aria-label="失败发布">
+    <section className="ov-panel" aria-label="Helm 失败发布">
       <header className="ov-panel-head">
-        <h2>失败发布</h2>
+        <h2>Helm 发布异常</h2>
         <a className="ov-link" href={linkTo('releases', { phase: 'failed' })}>查看全部 <ArrowRight size={14} aria-hidden="true" /></a>
       </header>
       <SourceNotice source={releases} />
@@ -176,15 +179,16 @@ function FailedReleases({ releases, failures }: { releases: DataResult<HelmRelea
             </li>
           ))}
         </ul>
-      ) : <p className="ov-empty">当前没有失败的发布。</p>)}
+      ) : <p className="ov-empty">没有失败的 Helm 发布</p>)}
     </section>
   );
 }
 
 export function Overview({ clusters, releases, subscriptions, materials }: OverviewProps) {
   const online = clusters.data?.filter(cluster => cluster.online).length;
-  const needsAttention = clusters.data && online !== undefined ? clusters.data.length - online : undefined;
-  const unknown = clusters.data?.filter(cluster => cluster.status === 'Unknown').length;
+  const inProgress = (s: Subscription) => s.completionKnown && s.completedReleases < s.desiredReleases;
+  const preview = subscriptions.data?.slice().sort((a,b) => Number(inProgress(b))-Number(inProgress(a))).slice(0,5);
+  const knownIncomplete = subscriptions.data?.filter(inProgress).length;
   const materialCounts = materials.data;
   const counts = { deployed: 0, failed: 0, pending: 0, unknown: 0, other: 0 };
   const failures: HelmRelease[] = [];
@@ -200,13 +204,14 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
     <div className="ov">
       <section className="ov-metrics" aria-label="概览指标">
         <Metric label="在线子集群" value={online} context={clusterContext} tone="healthy" icon={Server} href={linkTo('managed-clusters', { status: 'online' })} />
-        <Metric label="待排查集群" value={needsAttention} context={sourceStatus(clusters) ?? `其中 ${unknown} 个状态未知`} tone="offline" icon={ServerOff} href={linkTo('managed-clusters', { status: 'attention' })} />
-        <Metric label="失败发布" value={releases.data ? counts.failed : undefined} context={releaseContext} tone="failed" icon={CircleAlert} href={linkTo('releases', { phase: 'failed' })} />
-        <Metric label="等待中的发布" value={releases.data ? counts.pending : undefined} context={releaseContext} tone="pending" icon={Clock3} href={linkTo('releases', { phase: 'pending' })} />
+        <Metric label="应用订阅" value={subscriptions.data?.length} context={sourceStatus(subscriptions) ?? `已知未完成 ${knownIncomplete} 个`} tone="subscription" icon={Boxes} href={linkTo('subscriptions')} />
+        <Metric label="Helm 失败发布" value={releases.data ? counts.failed : undefined} context={releaseContext} tone="failed" icon={CircleAlert} href={linkTo('releases', { phase: 'failed' })} />
+        <Metric label="Helm 等待中的发布" value={releases.data ? counts.pending : undefined} context={releaseContext} tone="pending" icon={Clock3} href={linkTo('releases', { phase: 'pending' })} />
       </section>
-      <div className="ov-columns">
+      <div className="ov-priority">
+        <CapacityPanel clusters={clusters} />
+        <ClusterAttention clusters={clusters} />
         <FailedReleases releases={releases} failures={failures} />
-        <ReleaseDistribution releases={releases} counts={counts} />
       </div>
       <div className="ov-columns">
         <section className="ov-panel" aria-label="订阅分发进度">
@@ -216,20 +221,26 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
           {subscriptions.data && (subscriptions.data.length ? (
             <div className="ov-scroll">
               <table className="ov-subscriptions">
-                <thead><tr><th scope="col">订阅</th><th scope="col">目标</th><th scope="col">已回报</th><th scope="col">已完成</th></tr></thead>
-                <tbody>{subscriptions.data.slice(0, 5).map(subscription => (
+                <thead><tr><th scope="col">订阅</th><th scope="col">目标</th><th scope="col">已回报</th><th scope="col">已完成</th><th>完成进度</th></tr></thead>
+                <tbody>{preview?.map(subscription => (
                   <tr key={`${subscription.namespace}/${subscription.name}`}>
                     <th scope="row"><a href={linkTo('propagation-status', { namespace: subscription.namespace || 'default', name: subscription.name })}>
                       <strong>{subscription.name}</strong><small>{subscription.namespace || 'default'}</small>
                     </a></th>
                     <td>{subscription.desiredReleases}</td><td>{subscription.observedReleases}</td>
                     <td>{subscription.completionKnown ? subscription.completedReleases : <span className="ov-unknown">未知</span>}</td>
+                    <td>{subscription.completionKnown && subscription.desiredReleases > 0
+                      ? <div className={inProgress(subscription)?'ov-progress pending':'ov-progress'}>
+                        <progress aria-label={subscription.name+' 完成进度'} max={subscription.desiredReleases} value={subscription.completedReleases}/>
+                        {Math.floor(100*subscription.completedReleases/subscription.desiredReleases)}%</div> : '—'}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
           ) : <p className="ov-empty">当前没有订阅。</p>)}
         </section>
+        <div className="ov-extra">
+        <ReleaseDistribution releases={releases} counts={counts} />
         <section className="ov-panel" aria-label="分发物料">
           <header className="ov-panel-head">
             <h2>分发物料</h2>
@@ -239,12 +250,14 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
           {materialCounts && (
             <dl className="ov-materials">
               {materialTypes.map(([key, label]) => (
-                <div key={key}><dt><a className="ov-link" href={linkTo('subscriptions', key === 'manifests' ? undefined : { view: key.toLowerCase() })}>{label}</a></dt><dd>{materialCounts[key].toLocaleString()}</dd></div>
+                <div key={key}><dt><a className="ov-link" href={linkTo('subscriptions', { view: key.toLowerCase() })}>{label}</a></dt><dd>{materialCounts[key].toLocaleString()}</dd></div>
               ))}
             </dl>
           )}
         </section>
+        </div>
       </div>
+      {clusters.data && !clusters.error && <Environment clusters={clusters.data}/>}
     </div>
   );
 }

@@ -12,7 +12,9 @@ export type RemoteEvent = { type: string; reason: string; message: string; objec
 export type RemoteResult = { kind: 'pods' | 'events' | 'logs'; pods?: RemotePod[]; events?: RemoteEvent[]; logs?: string; truncated?: boolean };
 
 export function remoteLink(source: RemoteSource) {
-  return pathForPage('managed-clusters') + '?' + new URLSearchParams({ view: 'remote', ...source });
+  const params = new URLSearchParams({ view: 'remote', ...source });
+  if ('clusterId' in source) retainClusterView(params);
+  return pathForPage('managed-clusters') + '?' + params;
 }
 
 export function clusterListHref(view?: 'terminal' | 'hosts' | 'kubectl', clusterId?: string) {
@@ -21,12 +23,16 @@ export function clusterListHref(view?: 'terminal' | 'hosts' | 'kubectl', cluster
     params.set('view', view);
     params.set('clusterId', clusterId);
   }
+  retainClusterView(params);
+  return pathForPage('managed-clusters') + (params.size ? '?' + params : '');
+}
+
+function retainClusterView(params: URLSearchParams) {
   const current = new URLSearchParams(window.location.search);
-  for (const key of ['status', 'app', 'q']) {
+  for (const key of ['status', 'app', 'q', 'clusterName', 'clusterNamespace', 'clusterRef', 'favorites', 'inspect', 'page', 'sort']) {
     const value = current.get(key);
     if (value) params.set(key, value);
   }
-  return pathForPage('managed-clusters') + (params.size ? '?' + params : '');
 }
 
 export function sourceFromParams(params: URLSearchParams): RemoteSource | undefined {

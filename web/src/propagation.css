@@ -75,3 +75,33 @@
 .pd-selectors h3 { font-size: 13px; margin: 0 0 6px; }
 .pd-selectors ul { padding-inline-start: 16px; margin: 0; }
 .pd-selectors code { overflow-wrap: anywhere; font-size: 12px; }
+.pd-table-scroll { min-width: 0; overflow-x: auto; }
+.pd-panel .pd-heading { flex-wrap: wrap; justify-content: flex-start; }
+.pd-view, .pd-cell {
+  cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  padding: 6px 10px; font: inherit; font-size: 12px; border-radius: 7px;
+}
+.pd-view { margin-left: auto; }
+.pd-view[aria-pressed=true], .pd-view:hover { color: var(--accent); background: var(--accent-bg); }
+.pd-table .pd-unavailable { color: var(--danger); }
+.pd-table .pd-attention { color: var(--warning); }
+.pd-table th:first-child { width: 38%; }
+.pd-table th:nth-child(2) { width: 18%; }
+.pd-table .pd-expand { line-height: 1.65; }
+.pd-comparison { grid-column: 1 / -1; }
+.pd-comparison + .pd-side { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); }
+.pd-comparison .pd-table { table-layout: auto; }
+.pd-comparison .pd-table th { width: auto; min-width: 115px; max-width: 240px; }
+.pd-comparison .pd-table th:first-child { position: sticky; left: 0; background: var(--surface); min-width: 100px; max-width: 170px; }
+.pd-comparison .pd-table th:nth-child(2) { min-width: 65px; }
+.pd-cell { border-color: transparent; background: var(--neutral-bg); color: var(--neutral); }
+.pd-cell:hover, .pd-cell:focus-visible { border-color: currentColor; }
+.pd-cell-good { background: var(--good-bg); color: var(--good); }
+.pd-cell-bad { background: var(--danger-bg); color: var(--danger); }
+.pd-cell-missing, .pd-cell-ambiguous { background: var(--warning-bg); color: var(--warning); }
+.pd-comparison .pd-report-list { position: sticky; left: 0; max-width: min(70vw,520px); }
+@media (max-width: 600px) {
+  .pd-comparison .pd-table th:first-child { max-width: 98px; }
+  .pd-table .pd-connection { display: flex; align-items: baseline; }
+  .pd-table .pd-connection::before { flex-shrink: 0; }
+}

@@ -106,6 +106,15 @@ func (o options) editClusterLabels(w http.ResponseWriter, r *http.Request) {
 		}
 		changes = append(changes, change)
 	}
+	if r.Method == http.MethodPost {
+		impact, err := o.explorer.PreviewLabelImpact(r.Context(), ns, name, payload.UID, changes)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(impact)(w, r)
+		return
+	}
 	labels, err := o.explorer.ChangeClusterLabels(r.Context(), ns, name, payload.UID, changes)
 	if err != nil {
 		writeError(w, err)

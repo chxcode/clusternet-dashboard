@@ -31,6 +31,8 @@ type options struct {
 	chartVersionEditing        bool
 	triageStore                kube.TriageStore
 	labelEditing               bool
+	clusterPropertyEditing     bool
+	clusterPropertyHosts       map[string]bool
 	labelHosts                 map[string]bool
 	releaseHosts               map[string]bool
 	explorer                   *kube.Explorer
@@ -72,6 +74,7 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 		"nodeTerminal":      options.nodes != nil,
 		"childKubectl":      options.kubectl.mode(),
 		"version":           config.BuildVersion(), "labelEditing": options.labelEditing && options.explorer != nil,
+		"clusterPropertyEditing":     options.clusterPropertyEditing && options.explorer != nil,
 		"releaseTriage":              options.releaseTriage && options.explorer != nil,
 		"releaseDeletion":            options.releaseDeletion && options.explorer != nil,
 		"nativePublishing":           options.nativePublishing && options.explorer != nil,
@@ -111,9 +114,14 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 	mux.HandleFunc(apiPrefix+"/helmrelease-events", helmReleaseEventsHandler(options.explorer))
 	mux.HandleFunc("GET "+apiPrefix+"/description-status", descriptionStatusHandler(options.explorer))
 	mux.HandleFunc("PATCH "+apiPrefix+"/clusters/{namespace}/{name}/labels", options.editClusterLabels)
+	mux.HandleFunc("POST "+apiPrefix+"/clusters/{namespace}/{name}/label-impact", options.editClusterLabels)
+	mux.HandleFunc("POST "+apiPrefix+"/clusters/{namespace}/{name}/property-snapshot", options.clusterProperties)
+	mux.HandleFunc("PATCH "+apiPrefix+"/clusters/{namespace}/{name}/properties", options.clusterProperties)
 	mux.HandleFunc("GET "+apiPrefix+"/release-triage", options.triageStates)
 	mux.HandleFunc("POST "+apiPrefix+"/helmreleases/{namespace}/{name}/triage", options.editTriage)
 	mux.HandleFunc("DELETE "+apiPrefix+"/helmreleases/{namespace}/{name}", options.deleteFailedRelease)
+	mux.HandleFunc("GET "+apiPrefix+"/clusters/{namespace}/{name}/applications", clusterRelationsHandler(options.explorer, false))
+	mux.HandleFunc("GET "+apiPrefix+"/clusters/{namespace}/{name}/globalizations", clusterRelationsHandler(options.explorer, true))
 	mux.HandleFunc(apiPrefix+"/clusters", clustersHandler(options.explorer))
 	mux.HandleFunc(apiPrefix+"/subscriptions/", http.NotFound)
 	mux.HandleFunc("GET "+apiPrefix+"/subscriptions/{namespace}/{name}", subscriptionDetailHandler(options.explorer))
@@ -270,6 +278,28 @@ func serveIndex(w http.ResponseWriter, indexPath string, basePath string, login 
 	body = strings.NewReplacer(`src="./assets/`, `src="`+assetBase, `href="./assets/`, `href="`+assetBase).Replace(body)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(body))
+}
+
+func clusterRelationsHandler(explorer *kube.Explorer, global bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if explorer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		ns, name := r.PathValue("namespace"), r.PathValue("name")
+		var result any
+		var err error
+		if global {
+			result, err = explorer.ClusterGlobalizations(r.Context(), ns, name)
+		} else {
+			result, err = explorer.ClusterApplications(r.Context(), ns, name, r.URL.Query().Get("uid"))
+		}
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(result)(w, r)
+	}
 }
 
 func clustersHandler(explorer *kube.Explorer) http.HandlerFunc {

@@ -74,3 +74,45 @@ describe('dashboard workspace', () => {
     expect(await screen.findByText('Operations hub')).toBeInTheDocument();
   });
 });
+
+it('opens a scoped quick search on demand and distinguishes terminal access', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/context')) return json({ name: 'parent', configured: true, childKubectl:'readwrite' });
+    if (url.endsWith('/clusters')) return json({clusters:[{name:'edge-1',namespace:'sites',online:true}]});
+    return json({});
+  }));
+  render(<App />);
+  expect(await screen.findByText('kubectl 可写')).toBeInTheDocument();
+  fireEvent.keyDown(window,{ctrlKey:true,key:'k'});
+  const search = await screen.findByRole('searchbox',{name:'全局搜索'});
+  fireEvent.change(search,{target:{value:'edge-1'}});
+  const item = await screen.findByRole('link',{name:/edge-1.*sites/});
+  expect(item.getAttribute('href')).toContain('clusterNamespace=sites');
+  fireEvent.keyDown(search,{key:'Enter'});
+  await waitFor(()=>expect(location.search).toContain('inspect=sites%2Fedge-1'));
+});
+
+it('only offers publication actions enabled for the current workspace', async () => {
+  vi.stubGlobal('fetch',vi.fn(async input=>String(input).endsWith('/context')
+    ? json({name:'test',configured:true,chartDeployment:true}) : json({})));
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button',{name:'新建发布'}));
+  expect(await screen.findByText('Helm Chart 发布')).toBeVisible();
+  expect(screen.queryByText('原生 YAML 发布')).toBeNull();
+});
+
+it('opens a version group with exact filtering and a clear action', async () => {
+  vi.stubGlobal('fetch',vi.fn(async input=>String(input).endsWith('/context')
+    ? json({name:'test',configured:true}) : json({clusters:[
+        {name:'first',online:true,agentVersion:'v0.18.1'},
+        {name:'second',online:true,agentVersion:'v0.18.10'}
+      ]})));
+  render(<App />);
+  fireEvent.click(await screen.findByText('环境分布'));
+  fireEvent.click(screen.getByRole('link',{name:/^v0\.18\.1 1/}));
+  expect(await screen.findByText('first')).toBeVisible();
+  expect(screen.queryByText('second')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:/移除环境筛选/}));
+  expect(await screen.findByText('second')).toBeVisible();
+});

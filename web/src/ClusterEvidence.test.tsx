@@ -32,7 +32,7 @@ describe('cluster diagnostic details', () => {
     expect(panel.getByText('未就绪').parentElement).toHaveTextContent('0');
     expect(panel.getByText('失联').parentElement).toHaveTextContent('未上报');
     expect(panel.getByText('zone').closest('dt')?.nextElementSibling).toHaveTextContent('NoSchedule');
-    expect(within(panel.getByRole('row', { name: /^CPU/ })).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['4', '3500m']);
+    expect(within(panel.getByRole('row', { name: /^CPU/ })).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['4 核', '3.5 核']);
     expect(within(panel.getByRole('row', { name: /^Pod/ })).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '未上报']);
     fireEvent.click(toggle);
     expect(screen.queryByRole('region', { name: 'sample 的集群诊断' })).not.toBeInTheDocument();

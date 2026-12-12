@@ -57,6 +57,8 @@ export type SubscriptionDistribution = {
 };
 
 export type Subscription = {
+  feeds?: Feed[];
+  uid?: string;
   name: string;
   namespace?: string;
   status: string;
@@ -85,7 +87,7 @@ export type Manifest = {
 
 export type OverrideResource = {
   feed?: Feed;
-  rules?: { name?: string; type?: string }[];
+  rules?: { name?: string; type?: string; fields?: string[] }[];
   policy?: string;
   priority?: number;
   clusterSelector?: string;
@@ -104,6 +106,8 @@ export type FeedInventory = {
 };
 
 export type HelmRelease = {
+  clusterId?: string;
+  subscriptionUid?: string;
   resourceVersion?: string;
   deleting?: boolean;
   controlledByDescription?: boolean;
@@ -142,6 +146,7 @@ export type TargetFeedReport = Feed & {
 };
 
 export type SubscriptionTargetCluster = {
+  clusterId?: string;
   name: string;
   namespace?: string;
   online: boolean;
@@ -280,6 +285,7 @@ export type WorkspaceContext = {
   displayName?: string;
   version?: string;
   labelEditing?: boolean;
+  clusterPropertyEditing?: boolean;
 };
 export const fetchContext = (signal?: AbortSignal) => getJSON<WorkspaceContext>('/context', signal);
 
@@ -316,3 +322,26 @@ export type DistributionBase = {
 export const fetchRegistrations = (signal?: AbortSignal) => fetchJSON<Registration>('/registrations', 'registrations', signal);
 export const fetchHelmCharts = (signal?: AbortSignal) => fetchJSON<HelmChart>('/helmcharts', 'helmCharts', signal);
 export const fetchBases = (signal?: AbortSignal) => fetchJSON<DistributionBase>('/bases', 'bases', signal);
+
+export type ClusterApplication = Pick<Subscription, 'name' | 'namespace' | 'uid'> &
+  Pick<SubscriptionTargetCluster, 'feedReports' | 'unattributedFeeds'> & {
+    matched?: boolean;
+    bound?: boolean;
+    feeds: Feed[] | null;
+  };
+
+function clusterRoute(namespace: string, name: string) {
+  return '/clusters/' + encodeURIComponent(namespace) + '/' + encodeURIComponent(name);
+}
+async function clusterList<T>(route: string, signal: AbortSignal): Promise<T[]> {
+  const result = await getJSON<T[]>(route, signal);
+  if (!Array.isArray(result)) throw new Error('未取得资源清单');
+  return result;
+}
+export function fetchClusterApplications(namespace: string, name: string, uid: string | undefined, signal: AbortSignal) {
+  const query = uid ? '?' + new URLSearchParams({uid}) : '';
+  return clusterList<ClusterApplication>(clusterRoute(namespace, name) + '/applications' + query, signal);
+}
+export function fetchClusterGlobalizations(namespace: string, name: string, signal: AbortSignal) {
+  return clusterList<OverrideResource>(clusterRoute(namespace, name) + '/globalizations', signal);
+}

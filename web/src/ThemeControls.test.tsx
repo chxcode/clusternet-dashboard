@@ -61,7 +61,7 @@ it('falls back for invalid stored values and remains usable when preference writ
   localStorage.setItem('clusternet.appearance', '{"mode":"__proto__","accent":5}');
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
   render(<ThemeControls />);
-  expect(document.documentElement).toHaveAttribute('data-accent', 'teal');
+  expect(document.documentElement).toHaveAttribute('data-accent', 'blue');
   fireEvent.click(screen.getByRole('button', { name: '切换到夜间模式' }));
   expect(document.documentElement).toHaveAttribute('data-mode', 'dark');
 });

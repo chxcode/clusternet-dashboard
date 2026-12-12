@@ -83,6 +83,8 @@ type ManagedClusterSummary struct {
 }
 
 type SubscriptionSummary struct {
+	Feeds               []FeedSummary            `json:"feeds,omitempty"`
+	UID                 string                   `json:"uid,omitempty"`
 	Distribution        SubscriptionDistribution `json:"distribution"`
 	Name                string                   `json:"name"`
 	Namespace           string                   `json:"namespace,omitempty"`
@@ -130,6 +132,8 @@ type FeedInventorySummary struct {
 }
 
 type HelmReleaseSummary struct {
+	ClusterID               string                `json:"clusterId,omitempty"`
+	SubscriptionUID         string                `json:"subscriptionUid,omitempty"`
 	ResourceVersion         string                `json:"resourceVersion,omitempty"`
 	Deleting                bool                  `json:"deleting,omitempty"`
 	ControlledByDescription bool                  `json:"controlledByDescription,omitempty"`
@@ -143,7 +147,7 @@ type HelmReleaseSummary struct {
 	ClusterName             string                `json:"clusterName,omitempty"`
 	SubscriptionName        string                `json:"subscriptionName,omitempty"`
 	SubscriptionNamespace   string                `json:"subscriptionNamespace,omitempty"`
-	ReleaseName             string                `json:"releaseName,omitempty"`
+	ReleaseName             string                `json:"releaseName"`
 	TargetNamespace         string                `json:"targetNamespace,omitempty"`
 	Chart                   string                `json:"chart,omitempty"`
 	ChartVersion            string                `json:"chartVersion,omitempty"`
@@ -162,6 +166,7 @@ type FeedSummary struct {
 }
 
 type SubscriptionTargetCluster struct {
+	ClusterID         string             `json:"clusterId,omitempty"`
 	UnattributedFeeds []FeedSummary      `json:"unattributedFeeds,omitempty"`
 	Name              string             `json:"name"`
 	Namespace         string             `json:"namespace,omitempty"`
@@ -191,7 +196,15 @@ type SubscriptionDetail struct {
 func NewHelmReleaseSummary(release *unstructured.Unstructured) HelmReleaseSummary {
 	labels := release.GetLabels()
 	owner, controlled := releaseDescriptionOwner(release)
+	// Older releases use metadata.name only when spec.releaseName is nil.
+	// Keep an explicit empty value on the wire so the UI cannot infer a name.
+	releaseName := release.GetName()
+	if raw, _, _ := unstructured.NestedFieldNoCopy(release.Object, "spec", "releaseName"); raw != nil {
+		releaseName = stringValue(raw)
+	}
 	return HelmReleaseSummary{
+		ClusterID:               labels[deploymentIDLabel],
+		SubscriptionUID:         labels["apps.clusternet.io/subs.uid"],
 		ResourceVersion:         release.GetResourceVersion(),
 		Deleting:                release.GetDeletionTimestamp() != nil,
 		ControlledByDescription: controlled,
@@ -205,7 +218,7 @@ func NewHelmReleaseSummary(release *unstructured.Unstructured) HelmReleaseSummar
 		ClusterName:             labels["clusters.clusternet.io/cluster-name"],
 		SubscriptionName:        labels["apps.clusternet.io/subs.name"],
 		SubscriptionNamespace:   labels["apps.clusternet.io/subs.namespace"],
-		ReleaseName:             getNestedString(release, "spec", "releaseName"),
+		ReleaseName:             releaseName,
 		TargetNamespace:         getNestedString(release, "spec", "targetNamespace"),
 		Chart:                   getNestedString(release, "spec", "chart"),
 		ChartVersion:            getNestedString(release, "spec", "version"),
@@ -290,19 +303,21 @@ func NewEventSummary(event corev1.Event) EventSummary {
 }
 
 func NewSubscriptionSummary(subscription *unstructured.Unstructured) SubscriptionSummary {
-	reports := observedFeedStatusDetails(subscription)
+	feeds := subscriptionFeeds(subscription)
+	reports := observedFeedStatusDetails(subscription, feeds)
 	observed := 0
 	for _, entries := range reports {
 		ids := distinctReportingIDs(entries)
 		observed += max(1, len(ids))
 	}
-	return newSubscriptionSummary(subscription, int64(observed), distinctSubscriptionBindings(subscription))
+	summary := newSubscriptionSummary(subscription, int64(observed), distinctSubscriptionBindings(subscription), feeds)
+	summary.Feeds = feeds
+	return summary
 }
 
-func newSubscriptionSummary(subscription *unstructured.Unstructured, observed int64, bindingClusters []string) SubscriptionSummary {
+func newSubscriptionSummary(subscription *unstructured.Unstructured, observed int64, bindingClusters []string, feeds []FeedSummary) SubscriptionSummary {
 	desired := getNestedInt64(subscription, "status", "desiredReleases")
 	completed, completionKnown := getNestedInt64Found(subscription, "status", "completedReleases")
-	feeds := subscriptionFeeds(subscription)
 	distribution := subscriptionDistribution(subscription)
 
 	status := "Pending"
@@ -313,6 +328,7 @@ func newSubscriptionSummary(subscription *unstructured.Unstructured, observed in
 	}
 
 	return SubscriptionSummary{
+		UID:                 string(subscription.GetUID()),
 		Distribution:        distribution,
 		Name:                subscription.GetName(),
 		Namespace:           subscription.GetNamespace(),
@@ -339,8 +355,8 @@ func NewSubscriptionDetail(subscription *unstructured.Unstructured, clusters []M
 		clustersByName[cluster.Name] = append(clustersByName[cluster.Name], cluster)
 	}
 
-	observed := observedFeedStatusDetails(subscription)
 	feeds := subscriptionFeeds(subscription)
+	observed := observedFeedStatusDetails(subscription, feeds)
 	bindingClusters := distinctSubscriptionBindings(subscription)
 	boundByName := make(map[string]int, len(bindingClusters))
 	for _, binding := range bindingClusters {
@@ -364,6 +380,7 @@ func NewSubscriptionDetail(subscription *unstructured.Unstructured, clusters []M
 		uniqueName := boundByName[name] == 1 && (len(candidates) == 0 || (len(candidates) == 1 && cluster.Name != ""))
 		reports, uncertain := targetReports(observed[name], cluster.ClusterID, uniqueName)
 		target := SubscriptionTargetCluster{
+			ClusterID:         cluster.ClusterID,
 			Name:              name,
 			Namespace:         namespace,
 			Online:            cluster.Online,
@@ -383,7 +400,7 @@ func NewSubscriptionDetail(subscription *unstructured.Unstructured, clusters []M
 		targets = append(targets, target)
 	}
 
-	summary := newSubscriptionSummary(subscription, observedTargets, bindingClusters)
+	summary := newSubscriptionSummary(subscription, observedTargets, bindingClusters, feeds)
 	return SubscriptionDetail{
 		Coverage:            subscriptionCoverage(summary.Distribution, clusters, bindingClusters),
 		SubscriberSelectors: summary.Distribution.Selectors,
@@ -519,7 +536,13 @@ func targetReports(entries []TargetFeedReport, clusterID string, uniqueName bool
 	return reports, result
 }
 
-func observedFeedStatusDetails(obj *unstructured.Unstructured) map[string][]TargetFeedReport {
+func observedFeedStatusDetails(obj *unstructured.Unstructured, feeds []FeedSummary) map[string][]TargetFeedReport {
+	// Aggregated status can still describe the previous spec during a feed change.
+	// Without a feed list, preserve the legacy target-level evidence.
+	current := make(map[FeedSummary]bool, len(feeds))
+	for _, feed := range feeds {
+		current[feed] = true
+	}
 	aggregatedStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "aggregatedStatuses")
 	result := map[string][]TargetFeedReport{}
 	for _, aggregated := range aggregatedStatuses {
@@ -528,6 +551,9 @@ func observedFeedStatusDetails(obj *unstructured.Unstructured) map[string][]Targ
 			continue
 		}
 		feed := feedSummary(aggregatedMap)
+		if feeds != nil && !current[feed] {
+			continue
+		}
 		details, ok := aggregatedMap["feedStatusDetails"].([]any)
 		if !ok {
 			continue
@@ -553,6 +579,12 @@ func observedFeedStatusDetails(obj *unstructured.Unstructured) map[string][]Targ
 					}
 					report.ReplicaStatus[field] = count
 				}
+			}
+			// The upstream aggregator preallocates each binding with a cluster
+			// ID before a Description reports anything. Preserve explicit false,
+			// zero counters, and name-only reports from older controllers.
+			if report.clusterID != "" && report.Available == nil && len(report.ReplicaStatus) == 0 {
+				continue
 			}
 			result[clusterName] = append(result[clusterName], report)
 		}

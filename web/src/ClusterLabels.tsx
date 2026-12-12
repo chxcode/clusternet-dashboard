@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Cluster } from './api';
-import { LabelSaveError, saveClusterLabels, type LabelChange } from './clusterLabelsApi';
+import { pathForPage } from './routing';
+import { LabelSaveError, previewLabelImpact, saveClusterLabels, type LabelChange, type LabelImpact } from './clusterLabelsApi';
 import './clusterLabels.css';
 
 type Row = { id: number; key: string; value: string };
@@ -32,6 +33,22 @@ function changesFor(labels: Record<string, string>, rows: Row[]) {
   return { changes, error: '' };
 }
 
+function ImpactPreview({ impact }: { impact:LabelImpact }) {
+  const groups = {added:'新增匹配', removed:'移出匹配', unknown:'无法判断（选择器无法解析）'};
+  return <section className="label-impact-preview" aria-label="订阅匹配预览">
+    <strong>标签候选范围</strong><p>实际绑定由调度器决定，候选变化不代表应用已部署或卸载。</p>
+    {!impact.added.length && !impact.removed.length && !impact.unknown.length && <span>标签候选范围没有变化。</span>}
+    {(Object.keys(groups) as Array<keyof LabelImpact>).map(group => impact[group].length > 0 &&
+      <div key={group}><b>{groups[group]}</b> · {impact[group].length}
+        <ul>{impact[group].map(({namespace, name, feeds}) => <li key={namespace+'/'+name}>
+          <a href={pathForPage('propagation-status')+'?'+new URLSearchParams({namespace,name})}
+            target="_blank" rel="noopener noreferrer">{namespace}/{name}</a>
+          <small>{feeds?.map(feed => [feed.kind,feed.namespace,feed.name].filter(Boolean).join('/')).join('、') || '未提供资源信息'}</small>
+        </li>)}</ul>
+      </div>)}
+  </section>;
+}
+
 function LabelEditor({ cluster, onClose, onSave, onReload }: {
   cluster: Cluster; onClose: () => void; onSave: (labels: Record<string,string>) => void; onReload: () => void;
 }) {
@@ -49,13 +66,35 @@ function LabelEditor({ cluster, onClose, onSave, onReload }: {
     return () => { if (typeof node.close === 'function') node.close(); };
   }, []);
   const { changes, error } = changesFor(baseline, rows);
+  const draft = !error && changes.length ? JSON.stringify({uid:cluster.uid, changes}) : '';
+  const [preview,setPreview] = useState<{draft:string; impact?:LabelImpact}>();
+  useEffect(() => {
+    setPreview(undefined);
+    if (!draft || !cluster.namespace || conflict) return;
+    const controller = new AbortController();
+    const namespace = cluster.namespace;
+    const timer = window.setTimeout(async () => {
+      try {
+        const impact = await previewLabelImpact(namespace, cluster.name, draft, controller.signal);
+        if (!controller.signal.aborted) setPreview({draft,impact});
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        if (cause instanceof LabelSaveError && (cause.status === 409 || cause.status === 404)) {
+          setFailure('集群或正在编辑的标签已变更，请重新载入。');
+          setConflict(true);
+        } else setPreview({draft});
+      }
+    }, 220);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  },[draft,cluster.namespace,cluster.name,conflict]);
+  const pending = !!draft && draft !== preview?.draft;
   function edit(id: number, field: 'key' | 'value', text: string) {
     setRows(old => old.map(row => row.id === id ? { ...row, [field]: text } : row));
     setFailure('');
   }
   const changesManagedLabel = changes.some(({key}) => /^(?:[a-z0-9.-]+\.)?(?:clusternet\.io|kubernetes\.io|k8s\.io)\//.test(key));
   async function save() {
-    if (!cluster.namespace || !cluster.uid || saving || error || !changes.length || conflict) return;
+    if (!cluster.namespace || !cluster.uid || saving || error || !changes.length || pending || conflict) return;
     setSaving(true); setFailure('');
     try {
       const labels = await saveClusterLabels(cluster.namespace, cluster.name, cluster.uid, changes);
@@ -88,11 +127,14 @@ function LabelEditor({ cluster, onClose, onSave, onReload }: {
       <ul>{changes.map(change => <li key={change.key}><b>{change.before === null ? '新增' : change.after === null ? '删除' : '修改'}</b>{' '}
         <code>{change.key}</code>{' · '}{change.before !== null && (change.before || '空值')}{change.before !== null && change.after !== null && ' → '}{change.after !== null && (change.after || '空值')}</li>)}</ul>
     </details>}
+    {draft && !conflict && (pending ? <p className="label-impact" role="status">正在检查订阅候选范围…</p>
+      : preview?.impact ? <ImpactPreview impact={preview.impact}/>
+      : <p className="label-impact">无法判断匹配变化。读取订阅失败，请检查访问权限和连接。</p>)}
     {changesManagedLabel && <p className="label-impact">本次修改包含系统标签，可能影响控制器识别集群；控制器也可能再次更新这些值。</p>}
     {failure && <p className="label-error" role="alert">{failure}</p>}
     <footer><button type="button" disabled={saving} onClick={onClose}>取消</button>
       {conflict ? <button type="button" className="label-save" onClick={onReload}>关闭并重新载入</button>
-      : <button type="button" className="label-save" disabled={saving || !!error || !changes.length} onClick={save}>
+      : <button type="button" className="label-save" disabled={saving || !!error || !changes.length || pending} onClick={save}>
         {saving ? '保存中…' : '保存修改'}</button>}</footer>
   </dialog>;
 }

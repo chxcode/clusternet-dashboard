@@ -23,6 +23,7 @@ async function selectWest() {
   fireEvent.click(button('部署到子集群'));
   fireEvent.change(screen.getByRole('textbox', { name: '新订阅名称' }), { target: { value: 'web-qa' } });
   fireEvent.click(await screen.findByRole('checkbox', { name: /west\/edge/ }));
+  expect(screen.getByText(/每个目标集群/)).toBeVisible();
   fireEvent.click(button('预览部署'));
 }
 

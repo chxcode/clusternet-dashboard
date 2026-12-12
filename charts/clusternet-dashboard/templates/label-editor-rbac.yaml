@@ -1,4 +1,4 @@
-{{- if and .Values.rbac.create .Values.labelEditing.enabled }}
+{{- if and .Values.rbac.create (or .Values.labelEditing.enabled .Values.clusterPropertyEditing.enabled) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

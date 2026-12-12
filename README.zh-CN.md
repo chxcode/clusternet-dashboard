@@ -14,16 +14,29 @@ Clusternet Dashboard 是面向 [Clusternet](https://github.com/clusternet/cluste
 
 子集群列表的「远程运维」一栏提供可选的入口。「kubectl 命令」打开命令窗口，在网页里对子集群执行真实的 kubectl 命令；「主机连接」列出子集群的节点，可经 Clusternet 代理直接在网页终端里用节点账号登录，也可打开节点的 SSH 客户端或堡垒机资产页；经认证网关部署时，「kubectl」可在授权命名空间内查询 Pod、事件和日志。从失败发布也能直接查看关联 Pod 的事件和上一次容器日志。这些入口默认关闭，管理员可分别指定命名空间和节点的访问人员。[配置示例与命令说明](docs/remote-diagnostics.md)
 
+## 工作区操作
+
+- 「运行总览」按最近上报汇总全部注册集群的 CPU 和内存，包括离线站点。每项分别统计上报覆盖数。可分配量是 Pod 可用的上限，不代表当前空闲量。展开「环境分布」可按版本或同步模式筛选集群。
+- 使用顶部搜索或 Ctrl / ⌘ + K 查找资源。刷新默认手动，可按需开启定时刷新。页面隐藏或打开对话框时暂停。面板和子集群命令窗口分别显示操作权限。
+- 「子集群」可配置显示列、保存筛选、收藏站点并设置别名和备注。展开集群可查看接入检查、关联应用、健康条件及资源详情。[标签预览与可选属性编辑](docs/managed-clusters.md)介绍了如何单独开启父端属性修改。
+- 在「应用分发」点击订阅，检查分发进度和各资源回报。使用「分发资源」反查订阅引用。查看[跨集群 Helm 对比与覆盖规则](docs/application-relations.md)。
+- 在「应用覆盖检查」定义独立的目标范围和预期订阅。规则对照现有绑定，只读检查漏绑，不会改变选择器。绑定关系无法证明工作负载已就绪。
+- 站点备注、收藏、保存的筛选视图和覆盖规则仅保存在当前浏览器，按工作区和账号区分。请勿记录凭证。清理网站数据会移除这些本机偏好。
+
 ## 界面预览
 
-以下截图均来自模拟环境。总览中，12 个子集群有 11 个在线，23 个 Helm 发布有 2 个失败。同一页可以看到失败的发布名称、上报原因和各订阅的分发进度。
+以下截图使用模拟数据。总览中共有 48 个子集群，其中 46 个在线。30 个应用订阅中有一个尚未完成。Helm 的 48 条发布记录中有两条失败。
 
 ![运行总览展示子集群健康状况和 Helm 发布状态](docs/screenshots/overview.png)
+
+[夜间模式](docs/screenshots/dark.png) · [手机端总览](docs/screenshots/overview-mobile.png) · [分发资源矩阵](docs/screenshots/report-matrix.png)
+
+下方 YAML 编辑与远程终端操作示例沿用旧版本截图。
 
 <details>
 <summary>查看子集群注册请求</summary>
 
-可按申请命名空间或审批结果筛选。已批准的请求显示为「已保护」，符合撤销条件的失败请求可以从列表中删除。
+按申请命名空间或审批结果筛选。已批准的请求受保护，展开详情可查看失败原因和允许的操作。
 
 ![注册请求列表中的命名空间筛选、审批结果和行内操作](docs/screenshots/registrations.png)
 
@@ -93,12 +106,12 @@ Helm Chart 默认配置只读 RBAC。启用标签编辑会授予 ManagedCluster 
 
 ## 使用 Helm 安装或升级
 
-将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.3.1`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
+将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.4.0`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.3.1 \
+  --version 0.4.0 \
   --namespace clusternet-system --create-namespace
 ```
 
@@ -186,11 +199,11 @@ registrationOperations:
 
 按需将上面的开关设为 `true`。本地运行二进制时，对应的环境变量分别为 `ENABLE_LABEL_EDITING`、`ENABLE_RELEASE_TRIAGE`、`ENABLE_CHART_VERSION_EDITING`、`ENABLE_FAILED_RELEASE_DELETION`、`ENABLE_CHART_DEPLOYMENT`、`ENABLE_CHART_SOURCE_EDITING`、`ENABLE_NATIVE_PUBLISHING` 和 `ENABLE_FAILED_REGISTRATION_DELETION`。
 
-- **失败发布跟进**。在「发布记录」打开失败记录，将本次故障标记为「处理中」「已处理」，或重新打开。团队成员可在失败列表中按跟进状态筛选。状态保存在专用 ConfigMap，Helm 工作负载继续按原配置运行。新上报且可区分的故障从「待跟进」开始。
-- **删除失败发布以重新部署**。在「发布记录」打开失败对象，核对目标集群、命名空间和发布名称后确认。面板对选中的 HelmRelease 提交普通 Kubernetes 删除请求，finalizer 可能卸载目标集群中的工作负载，造成服务中断。提交前，面板会重新检查发布仍为失败状态、控制它的 Description 正常存在且 UID 与所有者引用匹配，并且仍声明该 Chart。
-- **查看 HelmChart 影响范围与更改版本**。只读工作区中，打开「订阅与清单 → HelmChart → 查看影响范围」可查看所有直接引用的订阅、各自已上报的绑定数和去重后的目标标识。启用版本编辑后，「更改 Chart 版本」会展示同一份预览，并支持确认新版本。保存会更新源 HelmChart 的 `spec.version`，健康集群也可能升级。请先确认仓库中存在该精确版本，保存后在发布记录中核对部署结果。调度和覆盖规则仍会影响最终下发范围和配置。
+- **失败发布跟进**。在「Helm 发布记录」打开失败记录，将本次故障标记为「处理中」「已处理」，或重新打开。团队成员可在失败列表中按跟进状态筛选。状态保存在专用 ConfigMap，Helm 工作负载继续按原配置运行。新上报且可区分的故障从「待跟进」开始。
+- **删除失败发布以重新部署**。在「Helm 发布记录」打开失败对象，核对目标集群、命名空间和发布名称后确认。面板对选中的 HelmRelease 提交普通 Kubernetes 删除请求，finalizer 可能卸载目标集群中的工作负载，造成服务中断。提交前，面板会重新检查发布仍为失败状态、控制它的 Description 正常存在且 UID 与所有者引用匹配，并且仍声明该 Chart。
+- **查看 HelmChart 影响范围与更改版本**。只读工作区中，打开「分发资源 → HelmChart → 查看影响范围」可查看所有直接引用的订阅、各自已上报的绑定数和去重后的目标标识。启用版本编辑后，「更改 Chart 版本」会展示同一份预览，并支持确认新版本。保存会更新源 HelmChart 的 `spec.version`，健康集群也可能升级。请先确认仓库中存在该精确版本，保存后在发布记录中核对部署结果。调度和覆盖规则仍会影响最终下发范围和配置。
 
-- **从 HelmChart 部署**。在「订阅与清单 → HelmChart」选择源 Chart，输入订阅名称（最长 52 个字符），选择以下一种目标范围，预览后确认。面板会在源 Chart 所在的命名空间创建一个 Replication 订阅，子集群的安装命名空间取自 Chart 的 `spec.targetNamespace`。
+- **从 HelmChart 部署**。在「分发资源 → HelmChart」选择源 Chart，输入订阅名称（最长 52 个字符），选择以下一种目标范围，预览后确认。面板会在源 Chart 所在的命名空间创建一个 Replication 订阅，子集群的安装命名空间取自 Chart 的 `spec.targetNamespace`。
   - **指定集群**保存此次选中的集群 ID。批量选中筛选结果同样会固定这份名单。
   - **按标签持续分发**保存 Kubernetes 标签条件，例如 `env=prod,region in (east,west)`。后续注册或标签变更后符合条件的子集群会进入调度范围。
   - **全部子集群**使用空的 `clusterAffinity: {}`，覆盖当前和未来的子集群。动态规则允许当前匹配数为 0。预览会检查可能争用同一 Helm 发布的订阅，包括未来可能相交的规则。
@@ -203,13 +216,13 @@ registrationOperations:
 
 启用 `releaseOperations.editChartSources` 后，在 HelmChart 列表点「新建 HelmChart」或某行的「编辑配置」。可从模板开始、导入 YAML，或下载当前编辑内容。支持 HTTP(S)/OCI 仓库、Chart 名称、固定版本、安装命名空间、超时及常用安装选项。预览会列出逐字段差异、直接引用此 Chart 的订阅和已上报绑定数。即使是新建 Chart，也可能满足一个已有订阅的 Feed。确认后写入父集群。已有凭证引用和其他未纳入编辑器的字段会保留。
 
-**原生工作负载发布**。开启 `releaseOperations.publishNativeWorkloads`（二进制为 `ENABLE_NATIVE_PUBLISHING=true`），即可从「订阅与清单」新建 Deployment、Service、ConfigMap，或从清单及订阅列表打开已有配置。一次发布可包含同一命名空间内的多个 YAML 文档。可以选择全部集群、点选已注册集群的标签，或输入 Kubernetes 标签表达式。预览源文件变更、订阅规则和当前匹配集群后，再确认发布。需要目标命名空间时，请在子集群中事先准备。NodePort、LoadBalancer 类型的 Service 由目标集群分配地址和端口，Headless Service 可以指定 `clusterIP: None`。关闭发布开关时仍可在本地编辑和下载 YAML。
+**原生工作负载发布**。开启 `releaseOperations.publishNativeWorkloads`（二进制为 `ENABLE_NATIVE_PUBLISHING=true`），即可从「新建发布 → 原生 YAML 发布」创建 Deployment、Service、ConfigMap，或从清单及订阅列表打开已有配置。一次发布可包含同一命名空间内的多个 YAML 文档。可以选择全部集群、点选已注册集群的标签，或输入 Kubernetes 标签表达式。预览源文件变更、订阅规则和当前匹配集群后，再确认发布。需要目标命名空间时，请在子集群中事先准备。NodePort、LoadBalancer 类型的 Service 由目标集群分配地址和端口，Headless Service 可以指定 `clusterIP: None`。关闭发布开关时仍可在本地编辑和下载 YAML。
 
 发布通过父集群的 Shadow API 保存模板，再创建或更新 Replication 订阅。修改已被订阅的模板可能马上触发既有分发；跨对象写入可能只完成一部分。遇到部分完成或连接中断，请核对回执和资源列表，再重新预览。成功回执表示父集群已记录配置，后续可在「分发状态」核对绑定和每个 Feed 的回报。[Clusternet Shadow API](https://clusternet.io/docs/user-guide/clusternet-shadow-api/)
 
 **子集群注册**。侧栏「子集群注册」直接打开请求列表。按申请命名空间或审批状态过滤，可对照申请的命名空间、已分配命名空间及当前占用情况。注册请求本身是集群级资源。
 
-开启 `registrationOperations.deleteFailedRequests`（二进制为 `ENABLE_FAILED_REGISTRATION_DELETION=true`）后，可撤销失败、拒绝，以及明确指定命名空间且仍未批准的请求。先核对并修正子端配置或命名空间冲突，再点击该行「操作」列的「删除请求」，输入请求全名确认。看台重新读取请求身份和分配记录后，仅删除这一条请求。已批准、已关联专属命名空间或 ManagedCluster 的请求会受到保护。
+开启 `registrationOperations.deleteFailedRequests`（二进制为 `ENABLE_FAILED_REGISTRATION_DELETION=true`）后，可撤销失败、拒绝，以及明确指定命名空间且仍未批准的请求。先核对并修正子端配置或命名空间冲突，再展开该行「详情」并点击「删除请求」，输入请求全名确认。面板重新读取请求身份和分配记录后，仅删除这一条请求。已批准、已关联专属命名空间或 ManagedCluster 的请求会受到保护。
 
 删除后可按 cluster ID 查找新请求。上游 v0.14.0、v0.18.1 的 agent 在等待批准期间会轮询旧请求；若删除后没有新请求，需要由子集群运维让 agent 重新进入注册流程，例如修正配置后重启 agent。同名请求的新 UID 表示新一轮申请，最终以 Approved 及对应 ManagedCluster 为准。[上游注册说明](https://clusternet.io/docs/tutorials/cluster-management/checking-cluster-registration/)
 
@@ -245,6 +258,11 @@ POST /api/native-workloads/{namespace}/{name}/source
 POST /api/native-workloads/{namespace}/{name}/preview
 POST /api/native-workloads/{namespace}/{name}/apply
 PATCH /api/clusters/{namespace}/{name}/labels
+POST /api/clusters/{namespace}/{name}/label-impact
+POST /api/clusters/{namespace}/{name}/property-snapshot
+PATCH /api/clusters/{namespace}/{name}/properties
+GET /api/clusters/{namespace}/{name}/applications?uid={uid}
+GET /api/clusters/{namespace}/{name}/globalizations
 GET /api/subscriptions
 GET /api/subscriptions/{namespace}/{name}
 GET /api/manifests
@@ -281,8 +299,8 @@ GET /api/diagnostics
 
 ## 运维排查
 
-- 在「运行总览」查看集群与发布数量。点击「失败发布」可打开已筛选的列表，再选择一条发布记录查看控制器回报和关联资源。「刷新」会重新加载当前视图。
-- 在「订阅与清单」查看每个订阅的分发方式。`Replication` 给每个选中的目标分发完整应用，`Dividing` 按静态权重或动态调度策略在目标间分摊工作负载副本。打开订阅的分发详情可对照已注册数、标签匹配数和调度器回报的绑定数，并展开匹配标签但未列入绑定的集群名单。「运行总览」展示跨订阅去重后的已绑定集群数。[Clusternet 多集群调度策略](https://clusternet.io/docs/tutorials/multi-cluster-apps/)
+- 在「运行总览」查看集群与发布数量。点击「Helm 失败发布」可打开已筛选的列表，再选择一条发布记录查看控制器回报和关联资源。「刷新」会重新加载当前视图。
+- 在「应用分发」查看每个订阅的分发方式。`Replication` 给每个选中的目标分发完整应用，`Dividing` 按静态权重或动态调度策略在目标间分摊工作负载副本。打开订阅的分发详情可对照已注册数、标签匹配数和调度器回报的绑定数，并展开匹配标签但未列入绑定的集群名单。「运行总览」展示跨订阅去重后的已绑定集群数。[Clusternet 多集群调度策略](https://clusternet.io/docs/tutorials/multi-cluster-apps/)
 - 在「子集群」筛选「状态未知」，展开「查看诊断」可看到控制器给出的原因、最近状态观测时间及资源快照。总容量和可分配量来自最近一次上报；实时利用率需要单独的指标数据源。
 - 发布筛选条件与当前选择的订阅会保存在页面 URL 中，便于分享排查位置。打开发布详情时，面板通过命名空间、名称和 UID 读取所属 Description 的状态，分别展示 HelmRelease 和 Description 的回报。父集群事件可能已过保留期。
 - **失败发布如何恢复？** 上游 Clusternet v0.14.0 至 v0.18.1 会跳过仅更新普通注解的 HelmRelease。正常删除时，无论是否启用 `atomic`，部署器都会先调用 Helm 卸载，再移除 finalizer。对象实际删除后，所属 Description 会收到事件。如果它仍声明该 Chart 且控制器可用，便可重建发布。v0.14.0 在这条创建路径上还要求目标集群启用 AppPusher。如果控制器已判定集群失联，可能直接移除 finalizer，在子集群留下工作负载。[v0.14.0 的创建条件](https://github.com/clusternet/clusternet/blob/v0.14.0/pkg/hub/deployer/helm/helm.go#L219-L245) · [v0.18.1 的更新过滤器](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllers/apps/helmrelease/helmrelease.go#L75-L94) · [卸载流程](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/utils/deployer.go#L145-L159) · [所有者收到删除事件](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllers/apps/description/description.go#L106-L133) · [失联集群的处理](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllermanager/deployer/helm/helm.go#L403-L410)

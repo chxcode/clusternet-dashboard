@@ -1,3 +1,5 @@
+import { clusterParams, matchesCluster } from './clusterFiltering';
+import { ClusterScope } from './ClusterScope';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { fetchDescriptionStatus, type HelmRelease } from './api';
@@ -115,7 +117,7 @@ function ReleaseDetail({ release, remoteDiagnostics, revision, releasesUpdatedAt
             <dl className="release-properties">
               <dt>目标集群</dt>
               <dd>{release.clusterName ? (
-                <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + new URLSearchParams({ q: release.clusterName })}>
+                <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(release.clusterName, release.namespace, release.clusterId)}>
                   {release.clusterName} <ArrowRight size={13} aria-hidden="true" />
                 </a>
               ) : '未提供'}</dd>
@@ -163,6 +165,7 @@ export function Releases({ releases, remoteDiagnostics = false, error, revision 
   const showTriageFilter = phase === 'failed' && (triageEnabled || releases?.some(item => item.triage));
   const triage = showTriageFilter && Object.prototype.hasOwnProperty.call(triageLabels, requestedTriage) ? requestedTriage : '';
   const matches = (releases ?? []).filter((item) => {
+    if (!matchesCluster(params, item.clusterName, item.namespace, item.clusterId)) return false;
     if (phase !== 'all' && releasePhaseGroup(item.phase) !== phase) return false;
     if (triage && (item.triage ?? 'open') !== triage) return false;
     const fields = [item.name, item.namespace, item.releaseName, item.clusterName, item.subscriptionName, item.subscriptionNamespace, item.targetNamespace, item.chart];
@@ -174,13 +177,14 @@ export function Releases({ releases, remoteDiagnostics = false, error, revision 
   const start = (page - 1) * pageSize;
   const selectedName = params.get('name');
   const selectedNamespace = params.get('namespace') || '';
-  const selected = selectedName && releases?.find((item) => item.name === selectedName && (item.namespace || '') === selectedNamespace);
-  const clearFilters = () => onQuery({ q: '', phase: '', triage: '', page: '', name: '', namespace: '' });
+  const selected = selectedName && releases?.find((item) => matchesCluster(params, item.clusterName, item.namespace, item.clusterId) && item.name === selectedName && (item.namespace || '') === selectedNamespace);
+  const clearFilters = () => onQuery({ clusterName: '', clusterNamespace: '', clusterRef: '', q: '', phase: '', triage: '', page: '', name: '', namespace: '' });
   const customPhase = phase !== 'all' && !phases.some(([value]) => phase === value);
 
   return (
     <section className="inventory-panel releases-panel" aria-label="Helm 发布列表">
       <header className="inventory-heading inventory-toolbar">
+        <ClusterScope params={params} onClear={() => onQuery({ clusterName: '', clusterNamespace: '', clusterRef: '', page: '', name: '', namespace: '' })} />
         <div className="inventory-search">
           <Search size={16} aria-hidden="true" />
           <input type="search" aria-label="搜索发布" placeholder="搜索发布、集群、订阅或 Chart" value={query}
