@@ -16,12 +16,13 @@ Each child cluster has opt-in remote operations in the **远程运维** column. 
 
 ## Working with the dashboard
 
-- The overview aggregates CPU and memory from each registered cluster’s latest report, including offline sites. Each figure shows its reporting coverage. Allocatable capacity is a ceiling for pods, not live free capacity. Expand the environment breakdown to filter by version or sync mode.
+- Select a named group next to the page title. Pick sites by registration ID or match exact labels such as `region=east,env=prod`. Preview membership before saving. The overview, clusters, distribution and Helm release pages keep this scope. Group selection never sets deployment targets.
+- The overview aggregates the latest CPU and memory reports for registered clusters in scope, including offline sites. Each figure shows its reporting coverage. Allocatable capacity is a ceiling for pods, not live free capacity. Expand the environment breakdown to filter by version or sync mode.
 - Use Ctrl / ⌘ + K to find resources. Optional automatic refresh pauses when the page is hidden or a dialog is open. Parent operations and child terminal modes are shown separately.
 - Expand a child cluster to check onboarding, applications, health and capacity. See [label impact preview and opt-in property editing](docs/managed-clusters.md).
-- Select a subscription in **应用分发** to inspect resource reports. **分发资源** shows references to a resource. See [Helm comparisons and override explanations](docs/application-relations.md).
-- **应用覆盖检查** compares an independently defined target group with subscription bindings. It does not change selectors or certify workload readiness.
-- Site aliases, notes, favorites, saved cluster filters and coverage rules stay in this browser, scoped to the workspace and account. Avoid storing credentials. Clearing site data removes these preferences.
+- Select a subscription in **应用分发** to inspect resource reports. **分发资源** lists subscriptions, overlapping sites and associated releases across the whole workspace. See [Helm comparisons and override explanations](docs/application-relations.md).
+- **应用覆盖检查** checks selectors, scheduling, resource reports and workload readiness against an independent target group. Apply the same rule when [accepting a new site](docs/coverage-and-onboarding.md).
+- Site aliases, notes, favorites, saved filters, groups and coverage rules default to browser storage. Administrators may enable [manual preference sync](docs/preferences.md). Review changes before sharing with the same workspace and login. Avoid storing credentials. Sync pending edits before clearing browser data.
 
 ## Dashboard preview
 
@@ -29,9 +30,9 @@ The screenshots use simulated data. Of the 48 child clusters, 46 are online. One
 
 ![Operations overview showing cluster health and Helm release status](docs/screenshots/overview.png)
 
-[Dark mode](docs/screenshots/dark.png) · [Mobile overview](docs/screenshots/overview-mobile.png) · [Distribution matrix](docs/screenshots/report-matrix.png)
+[Group overview](docs/screenshots/group-overview.png) · [Coverage](docs/screenshots/coverage.png) · [Dark mode](docs/screenshots/dark.png) · [Mobile overview](docs/screenshots/overview-mobile.png) · [Distribution matrix](docs/screenshots/report-matrix.png)
 
-The YAML editing and terminal examples below use screenshots from the previous version.
+The group example selects 24 of 48 sites. The ungrouped overview, YAML and terminal examples use earlier screenshots.
 
 <details>
 <summary>Review child-cluster registration requests</summary>
@@ -110,12 +111,12 @@ Do not expose the dashboard publicly without authentication.
 
 ## Install or upgrade with Helm
 
-Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.4.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
+Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.5.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.4.0 \
+  --version 0.5.0 \
   --namespace clusternet-system --create-namespace
 ```
 

@@ -1,4 +1,4 @@
-import type { Cluster, ClusterApplication, Feed, HelmRelease, Subscription, SubscriptionDetail, SubscriptionTargetCluster } from './api';
+import type { Cluster, ClusterApplication, Feed, HelmRelease, Subscription } from './api';
 
 type Target = Pick<Cluster, 'name' | 'namespace' | 'clusterId'>;
 type Source = Pick<Subscription, 'name' | 'namespace' | 'uid'>;
@@ -51,7 +51,7 @@ export function clusterRows(cluster: Cluster, applications: ClusterApplication[]
 }
 
 type ComparisonRow = {
-  target: SubscriptionTargetCluster;
+  target: Target;
   release?: HelmRelease;
   issue?: string;
   different?: boolean;
@@ -65,7 +65,7 @@ export function instanceKey(r: HelmRelease) {
   return r.targetNamespace && name ? r.targetNamespace + '/' + name : '';
 }
 
-export function comparisonRows(detail: SubscriptionDetail, releases: HelmRelease[], instance = ''): ComparisonRow[] {
+export function comparisonRows(detail: {summary: Source; targetClusters: Target[]}, releases: HelmRelease[], instance = ''): ComparisonRow[] {
   const rows: ComparisonRow[] = [];
   const versions = new Map<string, Set<string>>();
   const candidates = releases.filter(r =>

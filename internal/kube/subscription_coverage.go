@@ -12,9 +12,15 @@ type ClusterReference struct {
 	Name      string `json:"name"`
 }
 
+type MatchedTarget struct {
+	ClusterReference
+	UID string `json:"uid,omitempty"`
+}
+
 type SubscriptionCoverage struct {
 	RegisteredClusters   int                `json:"registeredClusters"`
 	LabelMatchedClusters *int               `json:"labelMatchedClusters,omitempty"`
+	MatchedTargets       []MatchedTarget    `json:"matchedTargets,omitempty"`
 	UnboundMatches       []ClusterReference `json:"unboundMatches,omitempty"`
 }
 
@@ -50,6 +56,11 @@ func subscriptionCoverage(distribution SubscriptionDistribution, clusters []Mana
 			}
 			matched++
 			key := ClusterReference{Namespace: cluster.Namespace, Name: cluster.Name}
+			// Keep the match independent of the binding. A bound cluster can
+			// stop matching after a label edit, before the scheduler catches up.
+			if key.Namespace != "" && key.Name != "" {
+				result.MatchedTargets = append(result.MatchedTargets, MatchedTarget{key, cluster.UID})
+			}
 			if bound != nil && !bound[key] {
 				result.UnboundMatches = append(result.UnboundMatches, key)
 			}

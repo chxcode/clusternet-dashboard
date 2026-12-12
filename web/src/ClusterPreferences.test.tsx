@@ -81,3 +81,25 @@ it('separates missing evidence from a reported problem in onboarding', () => {
   expect(checks.getByText('注册 ID').parentElement).toHaveTextContent('未上报');
   expect(checks.getByText('集群连接').parentElement).toHaveTextContent('未就绪');
 });
+
+it('refreshes clean note forms and prevents a stale open draft from overwriting another tab',()=>{
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'查看 edge-1 的集群诊断'}));
+  fireEvent.click(screen.getByText('站点备注'));
+  fireEvent.change(screen.getByLabelText('业务备注'),{target:{value:'first'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存到本机'}));
+  const key=Object.keys(localStorage).find(k=>k.includes('site.v1'))!;
+  const update=(text:string)=>{
+    const value=JSON.parse(localStorage.getItem(key)!);
+    value.profiles['uid:uid1'].note=text;
+    localStorage.setItem(key,JSON.stringify(value));
+    fireEvent(window,new StorageEvent('storage',{key}));
+  };
+  update('second');
+  expect(screen.getByLabelText('业务备注')).toHaveValue('second');
+  fireEvent.click(screen.getByLabelText('收藏此集群'));
+  update('third');
+  expect(screen.getByRole('button',{name:'保存到本机'})).toBeDisabled();
+  fireEvent.click(screen.getByText('载入最新备注'));
+  expect(screen.getByLabelText('业务备注')).toHaveValue('third');
+});

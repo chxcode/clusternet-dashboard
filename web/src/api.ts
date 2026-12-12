@@ -163,6 +163,7 @@ export type SubscriptionDetail = {
   coverage?: {
     registeredClusters: number;
     labelMatchedClusters?: number;
+    matchedTargets?: { name:string; namespace:string; uid?:string }[];
     unboundMatches?: { namespace: string; name: string }[];
   };
   summary: Subscription;
@@ -267,6 +268,9 @@ export async function fetchSubscriptionDetail(namespace: string, name: string, s
 export const fetchDiagnostics = (signal?: AbortSignal) => getJSON<Diagnostics>('/diagnostics', signal);
 
 export type WorkspaceContext = {
+  preferenceUnavailable?: boolean;
+  preferenceSync?: boolean;
+  preferenceScope?: string;
   account?: string; // who is signed in, on a dashboard that requires a login
   remoteDiagnostics?: boolean;
   hostConnections?: boolean;

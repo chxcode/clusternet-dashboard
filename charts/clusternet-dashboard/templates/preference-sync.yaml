@@ -1,0 +1,37 @@
+{{- $preferences := default dict .Values.preferenceSync -}}
+{{- if $preferences.enabled }}
+{{- $store := printf "%s-preferences" (include "clusternet-dashboard.fullname" .) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $store }}
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "clusternet-dashboard.labels" . | nindent 4 }}
+{{- if .Values.rbac.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $store }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $store | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $store }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $store }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "clusternet-dashboard.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

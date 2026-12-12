@@ -1,0 +1,40 @@
+.fleet-heading, .fleet-select, .fleet-actions, .fleet-foot, .fleet-tabs, .fleet-sync, .fleet-preview li {
+  display:flex; align-items:center; gap:8px;
+}
+.fleet-heading { flex-wrap:wrap; min-width:0; gap:10px 14px; }
+.fleet-select, .fleet-sync {
+  font-size:13px; font-weight:500; color:var(--text-muted); background:var(--surface); border:1px solid var(--control-border);
+  border-radius:9px; padding:0 6px 0 10px; min-height:34px; max-width:100%; gap:5px;
+}
+.fleet-select.active, .fleet-tabs button[aria-pressed=true] { background:var(--accent-bg); color:var(--accent); border-color:var(--accent); }
+.fleet-select>select { color:inherit; font-weight:600; font-size:13px; background:transparent; border:0; min-width:0; max-width: min(35vw,170px); }
+.fleet-select>select option {color:var(--text);background:var(--surface);}
+.fleet-select>span {font-variant-numeric:tabular-nums; margin-inline:2px; }
+.fleet-select>button { display:grid; place-items:center; width:26px; height:28px; border:0; background:transparent; color:inherit; border-radius:6px; }
+.fleet-select>button:hover,.fleet-sync:hover { background:var(--surface-hover); color:var(--accent); }
+.fleet-sync {padding-inline:10px; font-size:12px}
+.fleet-sync.pending, .fleet-form [role=alert],.fleet-notice {color:var(--warning)}
+.fleet-notice {margin:0 0 14px; font-size:13px; background:var(--warning-bg); padding:10px 14px; border-radius:9px;}
+.fleet-form {display:grid; min-width:0; gap:14px; color:var(--text); font-size:13px; font-weight:400; overflow-wrap:anywhere; line-height:1.6}
+.fleet-form>label {display:grid; gap:5px; font-weight:600}
+.fleet-form input:not([type=checkbox]) {width:100%; font-weight:400;}
+.fleet-form :is(button,select) {padding:7px 12px; border:1px solid var(--control-border); border-radius:8px; background:var(--surface); color:var(--text); font-weight:500; }
+.fleet-form button:disabled {opacity:.55;}
+.fleet-tabs, .fleet-foot {flex-wrap:wrap;}
+.fleet-foot {justify-content:flex-end;}
+.fleet-foot .fleet-remove {color:var(--danger);margin-right:auto}
+.fleet-foot .fleet-primary:not(:hover),.fleet-foot .fleet-primary:hover {color:white; background:var(--accent-solid,#2558d2);border-color:transparent;}
+.fleet-foot .fleet-primary:hover {filter:brightness(1.12)}
+.fleet-options,.fleet-preview {max-height:155px; overflow:auto; display:grid; gap:5px; background:var(--surface-muted); border-radius:10px; padding:10px 12px; }
+.fleet-options label {display:flex; gap:8px; align-items:center; cursor:pointer}
+.fleet-preview ul {list-style:none; margin:0; padding:0;}
+.fleet-preview li svg {color:var(--good); flex-shrink:0}
+.fleet-form p {line-height:1.65;}
+.fleet-form pre {white-space:pre-wrap; margin:0; font-size:12px; overflow-wrap:anywhere;}
+.fleet-form details {min-width:0}
+.fleet-form summary {cursor:pointer;font-weight:600}
+@media(max-width:720px) {
+  .fleet-heading {gap:6px 9px;}
+  .fleet-select>button {width:28px;height:32px}
+  .fleet-sync {min-height:32px}
+}

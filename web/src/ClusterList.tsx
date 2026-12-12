@@ -15,6 +15,9 @@ import './clusters.css';
 
 type ClusterListProps = {
   clusters: Cluster[];
+  allClusters?: Cluster[];
+  preferenceScope?: string;
+  revision?: number;
   loading: boolean;
   error?: string;
   totalCount?: number;
@@ -59,7 +62,7 @@ function compare(a: Cluster, b: Cluster, order: Order) {
   return (order === 'newest' ? right - left : left - right) || alphabetic;
 }
 
-export function ClusterList({ clusters: source, loading, error, totalCount, onClear, labelEditing = false,
+export function ClusterList({ clusters: source, allClusters, preferenceScope, revision, loading, error, totalCount, onClear, labelEditing = false,
   remoteDiagnostics = false, hostConnections = false, clusterPropertyEditing, childKubectl, onSaved, params, onQuery, renderDetails, preferences: sites }: ClusterListProps) {
   const [local, setLocal] = useState(() => new URLSearchParams());
   const state = params ?? local;
@@ -170,7 +173,7 @@ export function ClusterList({ clusters: source, loading, error, totalCount, onCl
                 {isOpen && <tr className="cluster-detail-row" id={detailId}><td colSpan={columnCount}>
                   {!settings.labels && <div className="cw-inline-labels">{labels}</div>}
                   <div className="cw-dossier">
-                    <ClusterOnboarding cluster={cluster}/>
+                    <ClusterOnboarding cluster={cluster} allClusters={allClusters} preferenceScope={preferenceScope} revision={revision} sourceError={error} onRefresh={onSaved}/>
                     {clusterPropertyEditing && <ClusterProperties cluster={cluster} onSaved={onSaved}/>}
                     {sites && cluster.uid && <SiteNotes key={JSON.stringify([sites.key,cluster.uid])} preferences={sites} uid={cluster.uid} />}
                   </div>

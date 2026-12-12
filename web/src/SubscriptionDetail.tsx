@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { clusterParams } from './clusterFiltering';
 import { Fragment, useState } from 'react';
 import type { Feed, SubscriptionDetail, SubscriptionTargetCluster } from './api';
@@ -7,6 +8,7 @@ import './propagation.css';
 
 type SubscriptionDetailViewProps = {
   detail: SubscriptionDetail;
+  grouped?: boolean;
   filter?: PropagationFilter;
 };
 
@@ -18,7 +20,7 @@ const replicaLabels: Record<string, string> = {
   succeeded: '成功任务', failed: '失败任务', observedGeneration: '已观测代数',
 };
 
-function FeedReports({ report, feeds, name }: { report: ReturnType<typeof targetReport>; feeds: Feed[]; name: string }) {
+export function FeedReports({ report, feeds, name }: { report: ReturnType<typeof targetReport>; feeds: Feed[]; name: string }) {
   const reports = [...report.current.values()].filter(item => !report.unassigned.has(feedKey(item)));
   const uncertain = [...report.unassigned.values()];
   const missing = feeds.filter(feed => report.byResource.get(feedKey(feed)) === 'missing');
@@ -86,7 +88,7 @@ function Targets({ targets, total, feeds, bindingsKnown }: { targets: Subscripti
               const detailId = 'pd-report-' + index;
               return <Fragment key={key}>
                 <tr>
-                  <th scope="row"><a href={pathForPage('managed-clusters') + '?' + clusterParams(target.name, target.namespace, target.clusterId)}>{target.name}</a>
+                  <th scope="row"><WorkspaceLink href={pathForPage('managed-clusters') + '?' + clusterParams(target.name, target.namespace, target.clusterId)}>{target.name}</WorkspaceLink>
                     <small>{target.namespace || '未提供命名空间'}</small></th>
                   <td><span className={'pd-connection pd-' + connection}>{connectivityLabels[connection]}</span></td>
                   {displayMatrix ? feeds.map((feed, i) => {
@@ -123,7 +125,7 @@ function Targets({ targets, total, feeds, bindingsKnown }: { targets: Subscripti
   );
 }
 
-export function SubscriptionDetailView({ detail, filter = 'all' }: SubscriptionDetailViewProps) {
+export function SubscriptionDetailView({ detail, grouped, filter = 'all' }: SubscriptionDetailViewProps) {
   const { summary, feeds, targetClusters } = detail;
   return (
     <div className="pd-details">
@@ -131,7 +133,7 @@ export function SubscriptionDetailView({ detail, filter = 'all' }: SubscriptionD
         targets={filterTargets(targetClusters, filter, feeds)} total={targetClusters.length} feeds={feeds} bindingsKnown={Array.isArray(summary.bindingClusters)} />
       <aside className="pd-side">
         <section className="pd-panel" aria-label="订阅详情">
-          <header className="pd-heading"><h2>订阅详情</h2></header>
+          <header className="pd-heading"><h2>{grouped?'订阅详情 · 全局':'订阅详情'}</h2></header>
           <strong className="pd-name">{summary.name}</strong><small>{summary.namespace || 'default'}</small>
           <dl className="pd-facts">
             <div><dt>期望发布</dt><dd>{summary.desiredReleases}</dd></div>

@@ -54,6 +54,31 @@ func (o options) allowWorkspaceWrite(w http.ResponseWriter, r *http.Request, ena
 // Cluster-scoped and namespaced mutations share the same host, origin,
 // media type, object name and feature checks.
 func (o options) allowWorkspaceMutation(w http.ResponseWriter, r *http.Request, enabled bool, hosts map[string]bool) bool {
+	if !o.allowWorkspaceJSON(w, r, enabled, hosts) {
+		return false
+	}
+	if len(validation.IsDNS1123Subdomain(r.PathValue("name"))) > 0 {
+		http.Error(w, "invalid object name or namespace", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// A preferences write uses the same request checks as a resource mutation,
+// but has no caller-provided resource name.
+func (o options) allowWorkspaceJSON(w http.ResponseWriter, r *http.Request, enabled bool, hosts map[string]bool) bool {
+	if !o.allowWorkspaceOrigin(w, r, enabled, hosts) {
+		return false
+	}
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
+}
+
+func (o options) allowWorkspaceOrigin(w http.ResponseWriter, r *http.Request, enabled bool, hosts map[string]bool) bool {
 	if !enabled || o.explorer == nil {
 		http.Error(w, "workspace operation disabled", http.StatusForbidden)
 		return false
@@ -65,21 +90,9 @@ func (o options) allowWorkspaceMutation(w http.ResponseWriter, r *http.Request, 
 	// arrives as an address, and the session says who is asking.
 	host := strings.ToLower((&url.URL{Host: r.Host}).Hostname())
 	address := net.ParseIP(host)
-	origin, err := url.Parse(r.Header.Get("Origin"))
-	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") ||
-		!strings.EqualFold(origin.Host, r.Host) || origin.User != nil || origin.Path != "" ||
-		(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
+	if !sameOrigin(r) || (r.Method != http.MethodGet && r.Header.Get("Origin") == "") ||
 		(host != "localhost" && !address.IsLoopback() && !hosts[host] && (address == nil || account(r) == "")) {
 		http.Error(w, "untrusted request origin or host", http.StatusForbidden)
-		return false
-	}
-	if len(validation.IsDNS1123Subdomain(r.PathValue("name"))) > 0 {
-		http.Error(w, "invalid object name or namespace", http.StatusBadRequest)
-		return false
-	}
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/json" {
-		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 		return false
 	}
 	return true

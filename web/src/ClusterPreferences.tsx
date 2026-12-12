@@ -1,37 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Bookmark, Star, Trash2 } from 'lucide-react';
-import { getBasePath } from './basePath';
+import { canonical, blank, readSites as read, siteKey, isSyncedScope, notifySaved, type Saved } from './preferenceStore';
+import type { FleetGroup } from './fleetGroups';
 import type { ClusterFilterValue } from './ClusterFilters';
 
 type Profile = { alias:string; note:string; favorite:boolean };
 type View = { name:string; filter:ClusterFilterValue };
-type Saved = { profiles:Record<string,Profile>; views:View[] };
-const empty: Profile = { alias:'', note:'', favorite:false };
-const blank: Saved = { profiles:{}, views:[] };
-const localWarning = '仅保存在本机浏览器，同一浏览器的其他使用者可能访问。请勿填写凭证或敏感信息。';
-const failure = '浏览器存储不可用或数据格式异常，本次修改没有保存。';
 
-function read(key: string): Saved {
-  const raw = localStorage.getItem(key);
-  if (!raw) return blank;
-  const value: Saved = JSON.parse(raw);
-  if (!value.profiles || typeof value.profiles !== 'object' || Array.isArray(value.profiles) ||
-      !Object.values(value.profiles).every(p => typeof p?.alias === 'string' && typeof p.note === 'string' && typeof p.favorite === 'boolean') ||
-      !Array.isArray(value.views) || !value.views.every(v => typeof v?.name === 'string' &&
-        typeof v.filter?.app === 'string' && typeof v.filter.labelQuery === 'string' &&
-        ['online','offline','unknown','attention','all'].includes(v.filter.status) &&
-        (v.filter.favorites === undefined || typeof v.filter.favorites === 'boolean'))) {
-    throw new Error(failure);
-  }
-  return value;
-}
+const empty: Profile = { alias:'', note:'', favorite:false };
+
+const localWarning = '仅保存在本机浏览器，同一浏览器的其他使用者可能访问。请勿填写凭证或敏感信息。';
+const syncWarning = '同一工作区共用账号可见。保存后请在偏好同步中提交。请勿填写凭证或敏感信息。';
+const failure = '浏览器存储不可用或数据格式异常，本次修改没有保存。';
 
 function load(key: string) {
   try { return { key, value:read(key) }; } catch { return { key, value:blank }; }
 }
 
 export function useClusterPreferences(scope: string) {
-  const key = 'clusternet.site.v1.' + JSON.stringify([getBasePath(), scope]);
+  const key = siteKey(scope);
   const [snapshot, setSnapshot] = useState(() => load(key));
   const data = snapshot.key === key ? snapshot.value : blank;
   useEffect(() => {
@@ -44,9 +31,15 @@ export function useClusterPreferences(scope: string) {
   // Start with the last saved value so an edit does not overwrite unrelated sites from another tab.
   function update(change: (saved: Saved) => Saved) {
     try {
-      const value = change(read(key));
+      const latest=read(key);
+      if (canonical(latest)!==canonical(data)) {
+        setSnapshot({key,value:latest});
+        return false;
+      }
+      const value = change(latest);
       localStorage.setItem(key, JSON.stringify(value));
       setSnapshot({ key, value });
+      notifySaved(key);
       return true;
     } catch { return false; }
   }
@@ -54,6 +47,14 @@ export function useClusterPreferences(scope: string) {
     key,
     profile: (uid?:string) => uid ? data.profiles['uid:' + uid] ?? empty : empty,
     views: data.views,
+    synced:isSyncedScope(scope),
+    groups:data.groups,
+    saveGroup(group:FleetGroup) {
+      return update(saved=>({...saved,groups:[...saved.groups.filter(g=>g.id!==group.id),group]}));
+    },
+    removeGroup(id:string) {
+      return update(saved=>({...saved,groups:saved.groups.filter(g=>g.id!==id)}));
+    },
     saveProfile(uid:string, profile:Profile) {
       return update(saved => {
         const profiles = { ...saved.profiles };
@@ -75,26 +76,32 @@ export type ClusterPreferences = ReturnType<typeof useClusterPreferences>;
 
 export function SiteNotes({ uid, preferences }: { uid:string; preferences:ClusterPreferences }) {
   const saved = preferences.profile(uid);
-  const [draft, setDraft] = useState(saved);
+  const [edit,setEdit] = useState<{base:Profile; draft:Profile}>();
+  const draft = edit?.draft || saved;
+  const setDraft = (next:Profile) => setEdit({base:edit?.base || saved,draft:next});
+  const stale = !!edit && canonical(saved)!==canonical(edit.base);
   const [notice, setNotice] = useState('');
   const dirty = draft.note !== saved.note || draft.favorite !== saved.favorite || draft.alias !== saved.alias;
   return <details className="cw-local">
     <summary><span>站点备注</span>{saved.note && <small>已备注</small>}</summary>
     <form onChange={() => setNotice('')} onSubmit={event => {
       event.preventDefault();
+      if (stale) return;
       const profile = { alias:draft.alias.trim(), note:draft.note.trim(), favorite:draft.favorite };
       const success = preferences.saveProfile(uid, profile);
-      if (success) setDraft(profile);
-      setNotice(success ? '已保存到本机' : failure);
+      if (success) setEdit(undefined);
+      setNotice(success ? (preferences.synced ? '已存为草稿，请提交同步' : '已保存到本机') : failure);
     }}>
-      <p>{localWarning} 别名与备注不会修改集群标签。</p>
+      <p>{preferences.synced ? syncWarning : localWarning} 别名与备注不会修改集群标签。</p>
       <label>站点别名<input maxLength={60} value={draft.alias} autoComplete="off"
         onChange={e => setDraft({ ...draft, alias:e.target.value })}/></label>
       <label>业务备注<textarea rows={2} maxLength={500} value={draft.note}
         onChange={e => setDraft({ ...draft, note:e.target.value })}/></label>
       <label className="cw-favorite"><input type="checkbox" checked={draft.favorite}
         onChange={e => setDraft({ ...draft, favorite:e.target.checked })}/>收藏此集群</label>
-      <button type="submit" disabled={!dirty}>保存到本机</button>
+      {stale && <div role="alert">备注已在其他页面更新，请核对后重新编辑。
+        <button type="button" onClick={()=>{setEdit(undefined);setNotice('');}}>载入最新备注</button></div>}
+      <button type="submit" disabled={stale || !dirty}>{preferences.synced?'保存草稿':'保存到本机'}</button>
       {notice && <span role={notice === failure ? 'alert' : 'status'}>{notice}</span>}
     </form>
   </details>;
@@ -115,7 +122,7 @@ export function FilterViews({ preferences, value, onChange }: {
       <Bookmark size={14} />我的视图
     </button>
     {open && <div className="cw-views">
-        <p>{localWarning} 视图仅保存搜索、状态、应用与收藏筛选，不影响调度。</p>
+        <p>{preferences.synced ? syncWarning : localWarning} 视图仅保存搜索、状态、应用与收藏筛选，不影响调度。</p>
         {!!preferences.views.length && <ul>{preferences.views.map(view => <li key={view.name}>
           <button type="button" onClick={() => onChange(view.filter, true)}>{view.name}</button>
           <button type="button" aria-label={'删除视图 ' + view.name} onClick={() => setError(preferences.removeView(view.name) ? '' : failure)}>

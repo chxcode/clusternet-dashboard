@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { clusterParams } from './clusterFiltering';
 import { formatQuantity } from './quantities';
 import type { Cluster } from './api';
@@ -41,7 +42,7 @@ export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Clust
     <section className="cluster-evidence" aria-label={`${cluster.name} 的集群诊断`}>
       <header>
         <h3>集群诊断</h3>
-        {remoteDiagnostics && cluster.clusterId && <a className="inventory-link remote-entry" href={remoteLink({ clusterId: cluster.clusterId })}>远程诊断</a>}
+        {remoteDiagnostics && cluster.clusterId && <WorkspaceLink className="inventory-link remote-entry" href={remoteLink({ clusterId: cluster.clusterId })}>远程诊断</WorkspaceLink>}
         <span>最近状态观测 · <ReportedTime value={cluster.lastObservedTime} /></span>
       </header>
       <div className="cluster-evidence-grid">
@@ -78,7 +79,7 @@ export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Clust
               <CopyButton value={cluster.clusterId} label="复制注册 ID" /></> : '未上报'}</dd></div>
             <div><dt>资源创建时间</dt><dd><ReportedTime value={evidence?.createdAt} /></dd></div>
           </dl>
-          <a href={pathForPage('releases') + '?' + clusterParams(cluster.name, cluster.namespace, cluster.clusterId)}>查看相关发布</a>
+          <WorkspaceLink href={pathForPage('releases') + '?' + clusterParams(cluster.name, cluster.namespace, cluster.clusterId)}>查看相关发布</WorkspaceLink>
         </section>
         <section>
           <h4>网络与连接</h4>
