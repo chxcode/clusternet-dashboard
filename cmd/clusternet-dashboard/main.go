@@ -82,6 +82,18 @@ func main() {
 	editProperties := os.Getenv("ENABLE_CLUSTER_PROPERTY_EDITING") == "true"
 	editLabels := os.Getenv("ENABLE_LABEL_EDITING") == "true"
 	triage := os.Getenv("ENABLE_RELEASE_TRIAGE") == "true"
+	syncPreferences := os.Getenv("ENABLE_PREFERENCE_SYNC") == "true"
+	if syncPreferences && !login {
+		slog.Warn("preference sync requires the built-in login; retaining local-only preferences")
+		syncPreferences = false
+	}
+	preferences := kube.PreferenceStore{Namespace: os.Getenv("PREFERENCES_NAMESPACE"), Name: os.Getenv("PREFERENCES_CONFIGMAP")}
+	if preferences.Namespace == "" {
+		preferences.Namespace = "clusternet-system"
+	}
+	if preferences.Name == "" {
+		preferences.Name = "clusternet-dashboard-preferences"
+	}
 	editCharts := os.Getenv("ENABLE_CHART_VERSION_EDITING") == "true"
 	deleteReleases := os.Getenv("ENABLE_FAILED_RELEASE_DELETION") == "true"
 	editSource := os.Getenv("ENABLE_CHART_SOURCE_EDITING") == "true"
@@ -98,7 +110,7 @@ func main() {
 	nodeTerminal := os.Getenv("ENABLE_NODE_TERMINAL") == "true"
 	childKubectl := os.Getenv("ENABLE_CHILD_KUBECTL") == "true"
 	host := os.Getenv("LISTEN_HOST")
-	if (len(remoteOption) != 0 || nodeTerminal || childKubectl || editProperties || editLabels || triage || editCharts || deleteReleases || deployCharts || editSource || nativePublishing || registrationDelete) && !connection.InCluster && host == "" {
+	if (len(remoteOption) != 0 || nodeTerminal || childKubectl || editProperties || editLabels || syncPreferences || triage || editCharts || deleteReleases || deployCharts || editSource || nativePublishing || registrationDelete) && !connection.InCluster && host == "" {
 		host = "127.0.0.1"
 	}
 	if nodeTerminal || childKubectl {
@@ -158,6 +170,7 @@ func main() {
 		server.WithNativePublishing(nativePublishing), server.WithFailedRegistrationDeletion(registrationDelete),
 		server.WithChartDeployment(deployCharts), server.WithChartSourceEditing(editSource),
 		server.WithClusterPropertyEditing(editProperties, strings.Split(os.Getenv("CLUSTER_PROPERTY_EDITING_ALLOWED_HOSTS"), ",")...),
+		server.WithPreferenceSync(syncPreferences, preferences, strings.Split(os.Getenv("PREFERENCE_SYNC_ALLOWED_HOSTS"), ",")...),
 		server.WithLabelEditing(editLabels, strings.Split(os.Getenv("LABEL_EDITING_ALLOWED_HOSTS"), ",")...),
 		server.WithReleaseOperations(triage, editCharts, store, strings.Split(os.Getenv("WORKSPACE_WRITE_ALLOWED_HOSTS"), ",")...))
 	if err := http.ListenAndServe(addr, server.New(cfg, options...)); err != nil {

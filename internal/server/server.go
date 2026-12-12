@@ -18,6 +18,7 @@ import (
 )
 
 type options struct {
+	preferences                *preferenceOptions
 	login                      *login
 	remote                     *remoteDiagnostics
 	nodes                      *nodeTerminals
@@ -62,6 +63,9 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 		opt(&options)
 	}
 
+	if options.preferences != nil {
+		options.preferences.basePath = cfg.BasePath
+	}
 	mux := http.NewServeMux()
 	apiPrefix := cfg.BasePath + "/api"
 
@@ -88,6 +92,12 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 		if name := account(r); name != "" {
 			payload = maps.Clone(workspace)
 			payload["account"] = name
+			if scope := options.preferenceBrowserScope(r); scope != "" {
+				payload["preferenceSync"] = true
+				payload["preferenceScope"] = scope
+			} else if options.preferences != nil {
+				payload["preferenceUnavailable"] = true
+			}
 		}
 		writeJSON(payload)(w, r)
 	})
@@ -117,6 +127,8 @@ func New(cfg config.Config, opts ...Option) http.Handler {
 	mux.HandleFunc("POST "+apiPrefix+"/clusters/{namespace}/{name}/label-impact", options.editClusterLabels)
 	mux.HandleFunc("POST "+apiPrefix+"/clusters/{namespace}/{name}/property-snapshot", options.clusterProperties)
 	mux.HandleFunc("PATCH "+apiPrefix+"/clusters/{namespace}/{name}/properties", options.clusterProperties)
+	mux.HandleFunc("GET "+apiPrefix+"/preferences", options.syncPreferences)
+	mux.HandleFunc("PUT "+apiPrefix+"/preferences", options.syncPreferences)
 	mux.HandleFunc("GET "+apiPrefix+"/release-triage", options.triageStates)
 	mux.HandleFunc("POST "+apiPrefix+"/helmreleases/{namespace}/{name}/triage", options.editTriage)
 	mux.HandleFunc("DELETE "+apiPrefix+"/helmreleases/{namespace}/{name}", options.deleteFailedRelease)

@@ -75,3 +75,22 @@ func TestSubscriptionCoverageUsesActualBindingIdentities(t *testing.T) {
 		t.Fatal("an explicit empty binding report should show all label matches")
 	}
 }
+
+func TestCoverageIncludesMatchedIdentityEvenWhenAlreadyBound(t *testing.T) {
+	clusters := []ManagedClusterSummary{
+		{UID: "uid-east", Namespace: "east", Name: "same", Labels: map[string]string{"region": "east"}},
+		{UID: "uid-west", Namespace: "west", Name: "same", Labels: map[string]string{"region": "west"}},
+	}
+	selector := "region in (east,north)"
+	distribution := SubscriptionDistribution{TargetScope: "selector", Selectors: []*string{&selector}}
+	got := subscriptionCoverage(distribution, clusters, []string{"east/same", "west/same"})
+	if len(got.MatchedTargets) != 1 || got.MatchedTargets[0].UID != "uid-east" ||
+		got.MatchedTargets[0].Namespace != "east" || got.MatchedTargets[0].Name != "same" ||
+		len(got.UnboundMatches) != 0 {
+		t.Fatalf("lost the matching identity among already bound clusters: %+v", got)
+	}
+	selector = "region in ("
+	if invalid := subscriptionCoverage(distribution, clusters, nil); invalid.MatchedTargets != nil || invalid.LabelMatchedClusters != nil {
+		t.Fatalf("invalid selectors must remain unknown: %+v", invalid)
+	}
+}
