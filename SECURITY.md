@@ -48,6 +48,7 @@ The diagnostics API requires an authenticated gateway assertion and a separate a
 
 | Helm setting | Additional RBAC created by the chart | Data changed |
 | --- | --- | --- |
+| `preferenceSync.enabled` | Namespaced `get` and `patch` on the dedicated preferences ConfigMap only | Manual sync requires built-in login. Everyone using the same account in this workspace can read and modify the copy. The ConfigMap is retained on uninstall. Keep credentials out of preferences and protect backups. [Setup and recovery](docs/preferences.md) |
 | `clusterPropertyEditing.enabled` | Cluster-wide `patch` on ManagedClusters | Only the parent object’s sync mode, type and custom taints can be changed through this endpoint. An incompatible sync mode can halt later updates. Check child settings before saving. [Operational notes](docs/managed-clusters.md) |
 | `labelEditing.enabled` | Cluster-wide `patch` on ManagedClusters | The label API changes the specified keys after checking the resource UID and their previous values. |
 | `releaseOperations.triage` | Namespaced `get` and `patch` on the named follow-up ConfigMap | The dashboard records progress on a specific failed HelmRelease incident. The chart provisions the ConfigMap in the release namespace and marks it for retention on Helm uninstall. |

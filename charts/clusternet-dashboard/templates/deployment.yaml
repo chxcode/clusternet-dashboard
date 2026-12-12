@@ -1,4 +1,8 @@
 {{- $login := include "clusternet-dashboard.loginSecret" . -}}
+{{- $preferences := default dict .Values.preferenceSync -}}
+{{- if and $preferences.enabled (not $login) -}}
+{{- fail "preferenceSync requires the built-in login. Set auth.existingSecret or auth.username and auth.password." -}}
+{{- end -}}
 {{- /* The node terminal and the kubectl window reach children with the same credential. */ -}}
 {{- $terminals := or .Values.nodeTerminal.enabled .Values.childKubectl.enabled -}}
 {{- /* One gateway key serves every remote feature. */ -}}
@@ -112,6 +116,18 @@ spec:
             {{- if $terminalKey }}
             - name: REMOTE_DIAGNOSTICS_GATEWAY_KEY_FILE
               value: /var/run/dashboard-gateway/gateway-key
+            {{- end }}
+            {{- if $preferences.enabled }}
+            - name: ENABLE_PREFERENCE_SYNC
+              value: "true"
+            - name: PREFERENCES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: PREFERENCES_CONFIGMAP
+              value: {{ printf "%s-preferences" (include "clusternet-dashboard.fullname" .) | quote }}
+            - name: PREFERENCE_SYNC_ALLOWED_HOSTS
+              value: {{ append (default list $preferences.allowedHosts) (ternary .Values.ingress.host "" .Values.ingress.enabled) | compact | uniq | join "," | quote }}
             {{- end }}
             {{- if .Values.releaseOperations.triage }}
             - name: ENABLE_RELEASE_TRIAGE

@@ -16,12 +16,13 @@ Clusternet Dashboard 是面向 [Clusternet](https://github.com/clusternet/cluste
 
 ## 工作区操作
 
-- 「运行总览」按最近上报汇总全部注册集群的 CPU 和内存，包括离线站点。每项分别统计上报覆盖数。可分配量是 Pod 可用的上限，不代表当前空闲量。展开「环境分布」可按版本或同步模式筛选集群。
+- 在标题旁选择「全部集群」或管理命名分组。支持点选站点或输入精确标签，例如 `region=east,env=prod`。保存前可预览成员。总览、子集群、应用分发和 Helm 发布记录沿用同一查看范围。分组不会自动成为发布目标。
+- 「运行总览」汇总当前范围内已注册集群最近上报的 CPU 和内存，包括离线站点。每项分别统计上报覆盖数。可分配量是 Pod 可用的上限，不代表当前空闲量。展开「环境分布」可按版本或同步模式筛选集群。
 - 使用顶部搜索或 Ctrl / ⌘ + K 查找资源。刷新默认手动，可按需开启定时刷新。页面隐藏或打开对话框时暂停。面板和子集群命令窗口分别显示操作权限。
 - 「子集群」可配置显示列、保存筛选、收藏站点并设置别名和备注。展开集群可查看接入检查、关联应用、健康条件及资源详情。[标签预览与可选属性编辑](docs/managed-clusters.md)介绍了如何单独开启父端属性修改。
-- 在「应用分发」点击订阅，检查分发进度和各资源回报。使用「分发资源」反查订阅引用。查看[跨集群 Helm 对比与覆盖规则](docs/application-relations.md)。
-- 在「应用覆盖检查」定义独立的目标范围和预期订阅。规则对照现有绑定，只读检查漏绑，不会改变选择器。绑定关系无法证明工作负载已就绪。
-- 站点备注、收藏、保存的筛选视图和覆盖规则仅保存在当前浏览器，按工作区和账号区分。请勿记录凭证。清理网站数据会移除这些本机偏好。
+- 在「应用分发」点击订阅，检查分发进度和各资源回报。查看组内已绑定站点和全局发布进度。使用「分发资源」核对共享资源、重叠站点及关联发布。资源引用分析始终覆盖全局。查看[跨集群 Helm 对比与覆盖规则](docs/application-relations.md)。
+- 在「应用覆盖检查」定义独立的目标范围和预期订阅。点击「检查站点」，分别核对标签匹配、调度绑定、资源回报和工作负载就绪状态。可在子集群「接入检查」中为新站点选用相同规则。[覆盖与接入验收](docs/coverage-and-onboarding.md)
+- 站点别名、备注、收藏、视图、分组和覆盖规则默认保存在当前浏览器。管理员可选择开启[跨设备偏好同步](docs/preferences.md)。手动预览并确认后，同一工作区的共用账号可见。请勿填写凭证，清理网站数据前请先同步待提交的修改。
 
 ## 界面预览
 
@@ -29,9 +30,9 @@ Clusternet Dashboard 是面向 [Clusternet](https://github.com/clusternet/cluste
 
 ![运行总览展示子集群健康状况和 Helm 发布状态](docs/screenshots/overview.png)
 
-[夜间模式](docs/screenshots/dark.png) · [手机端总览](docs/screenshots/overview-mobile.png) · [分发资源矩阵](docs/screenshots/report-matrix.png)
+[分组巡检](docs/screenshots/group-overview.png) · [应用覆盖检查](docs/screenshots/coverage.png) · [夜间模式](docs/screenshots/dark.png) · [手机端总览](docs/screenshots/overview-mobile.png) · [分发资源矩阵](docs/screenshots/report-matrix.png)
 
-下方 YAML 编辑与远程终端操作示例沿用旧版本截图。
+分组巡检示例从 48 个站点中选出 24 个华东站点。未分组总览、YAML 编辑与远程终端等示例沿用早期版本截图。
 
 <details>
 <summary>查看子集群注册请求</summary>
@@ -106,12 +107,12 @@ Helm Chart 默认配置只读 RBAC。启用标签编辑会授予 ManagedCluster 
 
 ## 使用 Helm 安装或升级
 
-将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.4.0`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
+将 kubeconfig 切换到目标 Clusternet 父集群。OCI Chart 默认使用配套镜像 `docker.io/changxuan/clusternet-dashboard:v0.5.0`。首次安装和升级使用同一条命令，升级时请沿用原有的 release 名称和命名空间。
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.4.0 \
+  --version 0.5.0 \
   --namespace clusternet-system --create-namespace
 ```
 
