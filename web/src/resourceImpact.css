@@ -1,0 +1,30 @@
+.reference-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+.reference-filter small { color: var(--text-muted); }
+.reference-filter select, .relation-audit select {
+  max-width: 100%; padding: 6px 8px; border-radius: 6px; font-size: 13px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--control-border);
+}
+.declared-resource { margin-block: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.label-editor.resource-impact { width: min(720px, calc(100vw - 24px)); font-size: 13px; overflow-wrap: anywhere; }
+.resource-impact h3 { font-size: 14px; margin: 16px 0 8px; }
+.resource-impact p, .resource-impact small { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.resource-impact small { display: block; }
+.impact-sites { list-style: none; padding: 0; margin: 8px 0 16px; max-height: 28vh; overflow: auto; }
+.impact-sites li, .impact-release {
+  display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 8px;
+  padding: 9px 0; border-bottom: 1px solid var(--border);
+}
+.impact-sites li div { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.impact-sites strong { font-size: 12px; color: var(--warning); }
+.impact-release span { grid-column: 2; }
+
+.resource-impact header {
+  position: sticky; top: -18px; margin: -18px -18px 0; padding: 14px 18px 8px;
+  background: var(--surface); z-index: 1;
+}
+@media (max-width: 520px) {
+  .impact-sites li, .impact-release { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .impact-sites li div { font-size: 12px; }
+  .impact-sites li div a, .impact-release span a { font-weight: 500; }
+  .impact-release span { grid-column: 1; }
+}

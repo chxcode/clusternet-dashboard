@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { clusterParams, matchesCluster } from './clusterFiltering';
 import { ClusterScope } from './ClusterScope';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -117,15 +118,15 @@ function ReleaseDetail({ release, remoteDiagnostics, revision, releasesUpdatedAt
             <dl className="release-properties">
               <dt>目标集群</dt>
               <dd>{release.clusterName ? (
-                <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(release.clusterName, release.namespace, release.clusterId)}>
+                <WorkspaceLink className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(release.clusterName, release.namespace, release.clusterId)}>
                   {release.clusterName} <ArrowRight size={13} aria-hidden="true" />
-                </a>
+                </WorkspaceLink>
               ) : '未提供'}</dd>
               <dt>关联订阅</dt>
               <dd>{release.subscriptionName && release.subscriptionNamespace ? (
-                <a className="inventory-link" href={pathForPage('propagation-status') + '?' + new URLSearchParams({ namespace: release.subscriptionNamespace, name: release.subscriptionName })}>
+                <WorkspaceLink className="inventory-link" href={pathForPage('propagation-status') + '?' + new URLSearchParams({ namespace: release.subscriptionNamespace, name: release.subscriptionName })}>
                   {release.subscriptionNamespace} / {release.subscriptionName} <ArrowRight size={13} aria-hidden="true" />
-                </a>
+                </WorkspaceLink>
               ) : release.subscriptionName || '未提供'}</dd>
             </dl>
             <h4>发布记录</h4>
@@ -151,9 +152,9 @@ function ReleaseDetail({ release, remoteDiagnostics, revision, releasesUpdatedAt
 
 function ReleaseDiagnosticLink({ release }: { release: HelmRelease }) {
   if (releasePhaseGroup(release.phase) !== 'failed' || !release.namespace || !release.uid) return null;
-  return <a className="inventory-link remote-entry" href={remoteLink({ releaseNamespace: release.namespace, releaseName: release.name, releaseUID: release.uid })}>
+  return <WorkspaceLink className="inventory-link remote-entry" href={remoteLink({ releaseNamespace: release.namespace, releaseName: release.name, releaseUID: release.uid })}>
     远程诊断 <ArrowRight size={13} aria-hidden="true" />
-  </a>;
+  </WorkspaceLink>;
 }
 
 export function Releases({ releases, remoteDiagnostics = false, error, revision = 0, releasesUpdatedAt, triageEnabled = false, onTriageSaved, deleteEnabled = false, onDeleted, onRefresh, params, onQuery }: ReleasesProps) {

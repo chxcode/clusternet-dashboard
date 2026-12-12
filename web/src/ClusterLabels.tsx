@@ -1,3 +1,4 @@
+import { validKey, validValue } from './labelSyntax';
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Cluster } from './api';
@@ -6,15 +7,6 @@ import { LabelSaveError, previewLabelImpact, saveClusterLabels, type LabelChange
 import './clusterLabels.css';
 
 type Row = { id: number; key: string; value: string };
-const labelPart = /^([a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)$/;
-const prefixPart = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-function validKey(key: string) {
-  const parts = key.split('/');
-  const name = parts.pop() || '';
-  return name.length <= 63 && labelPart.test(name) && (parts.length === 0 ||
-    (parts.length === 1 && parts[0].length <= 253 && parts[0].split('.').every(part => prefixPart.test(part))));
-}
-
 function changesFor(labels: Record<string, string>, rows: Row[]) {
   const original = new Map(Object.entries(labels));
   const draft = new Map<string, string>();
@@ -22,7 +14,7 @@ function changesFor(labels: Record<string, string>, rows: Row[]) {
   for (const row of rows) {
     if (!validKey(row.key)) return { changes, error: '请输入有效的 Kubernetes 标签键。' };
     if (draft.has(row.key)) return { changes, error: '每个标签键只能出现一次。' };
-    if (row.value.length > 63 || (row.value && !labelPart.test(row.value))) return { changes, error: '标签值格式无效，最多 63 个字符。' };
+    if (!validValue(row.value)) return { changes, error: '标签值格式无效，最多 63 个字符。' };
     draft.set(row.key, row.value);
   }
   for (const key of new Set([...original.keys(), ...draft.keys()])) {

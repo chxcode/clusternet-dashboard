@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import type { ClusterPreferences } from './ClusterPreferences';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Box, ChevronDown, FileCode2, Layers, Network, Plus, Search, X } from 'lucide-react';
@@ -8,7 +9,7 @@ import { pathForPage } from './routing';
 import { DeploymentDialog } from './DeploymentDialog';
 const WorkloadPublishDialog = lazy(()=>import('./WorkloadPublishDialog').then(m=>({default:m.WorkloadPublishDialog})));
 
-function Modal({ title, children, close }: { title:string; children:ReactNode; close:()=>void }) {
+export function Modal({ title, children, close }: { title:string; children:ReactNode; close:()=>void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -17,7 +18,7 @@ function Modal({ title, children, close }: { title:string; children:ReactNode; c
     el.querySelector('input')?.focus();
     return () => el.close?.();
   }, []);
-  return <dialog ref={ref} className="workspace-dialog" aria-label={title} onCancel={close}
+  return <dialog ref={ref} className="workspace-dialog" aria-label={title} onCancel={event=>{event.preventDefault();close();}}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div>
       <header><strong>{title}</strong><button type="button" aria-label="关闭" onClick={close}><X size={18}/></button></header>
@@ -60,8 +61,8 @@ function Palette({ close, preferences }: { close:()=>void; preferences:ClusterPr
         }
       }}/>
     <div ref={results} className="workspace-results">
-      {items.map(({icon:Icon,...item},i)=><a key={item.href} href={item.href} onClick={close} data-active={i===focus}>
-        <Icon size={16}/><strong>{item.name}</strong><span>{item.namespace}</span><small>{item.kind}</small></a>)}
+      {items.map(({icon:Icon,...item},i)=><WorkspaceLink key={item.href} href={item.href} onClick={close} data-active={i===focus}>
+        <Icon size={16}/><strong>{item.name}</strong><span>{item.namespace}</span><small>{item.kind}</small></WorkspaceLink>)}
     </div>
     {sources.some(s=>s.error) && <p role="alert">部分资源未能读取，搜索范围受限。</p>}
     {sources.some(s=>s.loading) ? <p>正在查询…</p> : !items.length ? <p>没有匹配的资源。</p> : <p>每类最多显示 8 项　↑ ↓ 选择　↵ 打开</p>}

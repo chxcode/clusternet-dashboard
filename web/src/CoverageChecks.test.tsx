@@ -96,3 +96,71 @@ it('does not infer missing targets when the reported binding list is truncated',
   expect(screen.getByText('未知 1')).toBeInTheDocument();
   expect(screen.queryByText('未绑定 1')).toBeNull();
 });
+
+it('audits a subscription once across groups and keeps full totals when showing only group members', async () => {
+  const clusters = Array.from({length:48}, (_,i) => site(i+1));
+  const selected = app(clusters.slice(0,47).map(s => s.namespace + '/' + s.name));
+  const feeds = ['gateway','collector','agent'].map(name=>({name,kind:'Deployment',apiVersion:'apps/v1'}));
+  const fetch = vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({
+    summary:selected, feeds, coverage:{registeredClusters:48,labelMatchedClusters:47,matchedTargets:clusters.slice(0,47)},
+    targetClusters:clusters.slice(0,47).map((s,i) => ({...s,observed:true,feedReports:
+      (i ? feeds : feeds.slice(0,2)).map((feed,j) => ({...feed,available:true,replicaStatus:{replicas:2,readyReplicas:i || j ? 2 : 0}}))})),
+  })));
+  const data = props(clusters,[selected]);
+  const view = render(<CoverageChecks {...data} groupClusters={[clusters[0],clusters[47]]} groupName="华东" />);
+  start(); click('保存到本机');
+  expect(screen.getByText('已绑定 47 / 48')).toBeInTheDocument();
+  expect(screen.getByText('华东 · 已绑定 1 / 2')).toBeInTheDocument();
+  click('检查站点');
+  expect(await screen.findByText('异常站点 2 / 48')).toBeInTheDocument();
+  expect(screen.getByText('未就绪 · 0/2')).toBeVisible();
+  expect(screen.getByText('标签未匹配', {selector:'span'})).toBeVisible();
+  expect(screen.queryByText('ns-2/edge-2')).toBeNull();
+  change('按异常类型筛选','partial');
+  expect(screen.getByText('未就绪 · 0/2')).toBeVisible();
+  expect(screen.queryByText('ns-48/edge-48')).toBeNull();
+  change('按异常类型筛选','notReady');
+  fireEvent.click(screen.getByText('资源回报'));
+  expect(screen.getByText(/Deployment \/ gateway/)).toBeVisible();
+  view.rerender(<CoverageChecks {...data} groupClusters={[]} groupName="空组" />);
+  expect(screen.getByText('异常站点 2 / 48')).toBeInTheDocument();
+  expect(screen.queryByText('ns-1/edge-1')).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('preserves binding evidence when detail reads are denied and reloads externally synchronized rules', async () => {
+  vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response('',{status:403}));
+  render(<CoverageChecks {...defaults}/>);
+  start(); click('保存到本机'); click('检查站点');
+  expect(await screen.findByText(/缺少读取权限/)).toBeVisible();
+  expect(screen.getByText('已绑定 1 / 3')).toBeVisible();
+  expect(screen.queryByText('已就绪')).toBeNull();
+  const key = localStorage.key(0)!;
+  localStorage.setItem(key,'[]');
+  fireEvent(window,new StorageEvent('storage',{key}));
+  expect(screen.getByText('0 条规则')).toBeVisible();
+});
+
+it('rejects duplicate names and discards stale criteria when a rule scope changes',()=>{
+  render(<CoverageChecks {...defaults}/>);
+  start(); change('检查范围','ids');
+  fireEvent.click(screen.getByLabelText('ns-1/edge-1 · id-1'));
+  change('检查范围','labels'); change('必须同时满足的标签','env=prod');
+  click('保存到本机');
+  const stored = JSON.parse(localStorage.getItem(localStorage.key(0)!)!);
+  expect(stored[0]).toMatchObject({ids:[],scope:'labels',labels:'env=prod'});
+  start();
+  expect(screen.getByRole('button',{name:'保存到本机'})).toBeDisabled();
+  expect(screen.getByText(/已有同名规则/)).toBeVisible();
+});
+
+it('flags binding changes between the inventory and the detail read instead of combining conflicting data',async()=>{
+  const summary=app([]);
+  vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({
+    summary, feeds:[], targetClusters:[], coverage:{registeredClusters:3,labelMatchedClusters:0},
+  })));
+  render(<CoverageChecks {...defaults}/>);
+  start();click('保存到本机');click('检查站点');
+  expect(await screen.findByText(/绑定信息已变化/)).toBeVisible();
+  expect(screen.getByText('待核实 3')).toBeVisible();
+});

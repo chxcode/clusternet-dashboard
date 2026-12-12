@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { ChevronDown } from 'lucide-react';
 import type { Cluster } from './api';
 import { pathForPage } from './routing';
@@ -28,10 +29,10 @@ export function Environment({ clusters }: { clusters:Cluster[] }) {
       return <section key={field.name}>
         <h3>{field.title}</h3>
         {[...counts].sort((a,b)=>b[1]-a[1]).map(([value,count])=>
-          <a key={value} href={pathForPage('managed-clusters')+'?'+new URLSearchParams({environment:field.name,version:value})}>
+          <WorkspaceLink key={value} href={pathForPage('managed-clusters')+'?'+new URLSearchParams({environment:field.name,version:value})}>
             <span>{value || '未上报'}</span> <strong>{count}</strong>
             <progress value={count} max={clusters.length} aria-label={field.title+' '+(value || '未上报')}/>
-          </a>)}
+          </WorkspaceLink>)}
       </section>;
     })}</div>
   </details>;

@@ -1,10 +1,11 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { clusterParams } from './clusterFiltering';
 import type { SubscriptionDetail } from './api';
 import { targetConnectivity, targetReport } from './propagationFiltering';
 import { currentBindingCount, SubscriptionPolicy } from './SubscriptionPolicy';
 import { pathForPage } from './routing';
 
-export function PropagationSummary({ detail }: { detail: SubscriptionDetail }) {
+export function PropagationSummary({ detail,grouped }: { detail: SubscriptionDetail; grouped?:boolean }) {
   const targets = detail.targetClusters;
   const bindings = currentBindingCount(detail.summary);
   let observed = 0, uncertain = 0, partial = 0, notReady = 0;
@@ -25,14 +26,14 @@ export function PropagationSummary({ detail }: { detail: SubscriptionDetail }) {
         <dl className="sub-coverage">
           <div><dt>已注册</dt><dd>{detail.coverage?.registeredClusters ?? '未知'}</dd></div>
           <div><dt>标签匹配</dt><dd>{detail.coverage?.labelMatchedClusters ?? '未知'}</dd></div>
-          <div><dt>当前已绑定</dt><dd>{bindings ?? '未上报'}</dd></div>
+          <div><dt>{grouped?'组内已确认绑定':'当前已绑定'}</dt><dd>{bindings ?? '未上报'}</dd></div>
         </dl>
         {bindings !== undefined && !!detail.coverage?.unboundMatches?.length && <details className="sub-unbound">
           <summary>标签匹配、未列入当前绑定（{detail.coverage.unboundMatches.length}）</summary>
           <ul>{detail.coverage.unboundMatches.map(cluster => <li key={cluster.namespace + '/' + cluster.name}>
-            <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(cluster.name, cluster.namespace)}>
+            <WorkspaceLink className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(cluster.name, cluster.namespace)}>
               {cluster.namespace}/{cluster.name}
-            </a>
+            </WorkspaceLink>
           </li>)}</ul>
         </details>}
       </div>

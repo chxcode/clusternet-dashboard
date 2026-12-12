@@ -1,3 +1,5 @@
+import { WorkspaceLink } from './WorkspaceLink';
+import { bindingLabel, type FleetProjection } from './fleetGroups';
 import { Environment } from './Environment';
 import { CapacityPanel } from './CapacityPanel';
 import { ClusterAttention } from './ClusterAttention';
@@ -16,6 +18,7 @@ export type MaterialCounts = {
 };
 
 type OverviewProps = {
+  group?: FleetProjection;
   clusters: DataResult<Cluster[]>;
   releases: DataResult<HelmRelease[]>;
   subscriptions: DataResult<Subscription[]>;
@@ -55,7 +58,7 @@ function SourceNotice({ source }: { source: DataResult<unknown> }) {
   return <p className={source.error ? 'ov-notice ov-notice--error' : 'ov-notice'} role="status">{status}</p>;
 }
 
-function subscriptionCoverage(clusters: DataResult<Cluster[]>, subscriptions: DataResult<Subscription[]>) {
+function subscriptionCoverage(clusters: DataResult<Cluster[]>, subscriptions: DataResult<Subscription[]>, group?:FleetProjection) {
   if (clusters.error || subscriptions.error) return '集群或订阅读取失败，暂时无法统计绑定覆盖数。';
   if (!clusters.data || !subscriptions.data) return '正在读取集群与订阅的绑定关系…';
 
@@ -70,6 +73,12 @@ function subscriptionCoverage(clusters: DataResult<Cluster[]>, subscriptions: Da
   const bound = new Set<string>();
   let incomplete = false;
   for (const sub of subscriptions.data) {
+    if (group) {
+      const scoped=group.bindings.get(sub);
+      if (!scoped || scoped.unknown) incomplete=true;
+      scoped?.keys.forEach(key=>bound.add(key));
+      continue;
+    }
     if (!Array.isArray(sub.bindingClusters)) {
       incomplete = true;
       continue;
@@ -105,11 +114,11 @@ function Metric({ label, value, context, href, tone, icon: Icon }: {
   label: string; value?: number; context: string; href: string; tone: string; icon: LucideIcon;
 }) {
   return (
-    <a className={`ov-metric ov-metric--${tone}`} href={href}>
+    <WorkspaceLink className={`ov-metric ov-metric--${tone}`} href={href}>
       <div className="ov-metric-title"><span className="ov-metric-icon"><Icon size={17} aria-hidden="true" /></span>{label}</div>
       <strong className="ov-metric-value">{value?.toLocaleString() ?? '—'}</strong>
       <div className="ov-metric-foot"><span>{context}</span><ArrowRight size={15} aria-hidden="true" /></div>
-    </a>
+    </WorkspaceLink>
   );
 }
 
@@ -137,9 +146,9 @@ function ReleaseDistribution({ releases, counts }: {
           <ul className="ov-legend">
             {phases.filter(phase => phase.value !== 'other' || counts.other > 0).map(phase => (
               <li key={phase.value}>
-                <a href={linkTo('releases', { phase: phase.value })}>
+                <WorkspaceLink href={linkTo('releases', { phase: phase.value })}>
                   <i style={{ background: phase.color }} aria-hidden="true" />{phase.label}<strong>{counts[phase.value].toLocaleString()}</strong>
-                </a>
+                </WorkspaceLink>
               </li>
             ))}
           </ul>
@@ -160,14 +169,14 @@ function FailedReleases({ releases, failures }: { releases: DataResult<HelmRelea
     <section className="ov-panel" aria-label="Helm 失败发布">
       <header className="ov-panel-head">
         <h2>Helm 发布异常</h2>
-        <a className="ov-link" href={linkTo('releases', { phase: 'failed' })}>查看全部 <ArrowRight size={14} aria-hidden="true" /></a>
+        <WorkspaceLink className="ov-link" href={linkTo('releases', { phase: 'failed' })}>查看全部 <ArrowRight size={14} aria-hidden="true" /></WorkspaceLink>
       </header>
       <SourceNotice source={releases} />
       {releases.data && (preview.length ? (
         <ul className="ov-issues">
           {preview.map(release => (
             <li key={`${release.namespace}/${release.name}`}>
-              <a href={linkTo('releases', { phase: 'failed', namespace: release.namespace ?? 'default', name: release.name })}>
+              <WorkspaceLink href={linkTo('releases', { phase: 'failed', namespace: release.namespace ?? 'default', name: release.name })}>
                 <span className="ov-fail-mark" aria-hidden="true"><CircleAlert size={16} /></span>
                 <span className="ov-object">
                   <strong title={release.name}>{release.releaseName || release.name}</strong>
@@ -175,7 +184,7 @@ function FailedReleases({ releases, failures }: { releases: DataResult<HelmRelea
                 </span>
                 <span className="ov-target" title={release.clusterName}>{release.clusterName || '目标集群未知'}</span>
                 <ChevronRight className="ov-row-arrow" size={15} aria-hidden="true" />
-              </a>
+              </WorkspaceLink>
             </li>
           ))}
         </ul>
@@ -184,7 +193,10 @@ function FailedReleases({ releases, failures }: { releases: DataResult<HelmRelea
   );
 }
 
-export function Overview({ clusters, releases, subscriptions, materials }: OverviewProps) {
+export function Overview({ clusters:all, releases:history, subscriptions:catalog, materials, group }: OverviewProps) {
+  const clusters = group ? {...all,data:all.data && group.members} : all;
+  const releases = group ? {...history,data:all.data && group.releases} : history;
+  const subscriptions = group ? {...catalog,data:all.data && group.subscriptions} : catalog;
   const online = clusters.data?.filter(cluster => cluster.online).length;
   const inProgress = (s: Subscription) => s.completionKnown && s.completedReleases < s.desiredReleases;
   const preview = subscriptions.data?.slice().sort((a,b) => Number(inProgress(b))-Number(inProgress(a))).slice(0,5);
@@ -204,7 +216,7 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
     <div className="ov">
       <section className="ov-metrics" aria-label="概览指标">
         <Metric label="在线子集群" value={online} context={clusterContext} tone="healthy" icon={Server} href={linkTo('managed-clusters', { status: 'online' })} />
-        <Metric label="应用订阅" value={subscriptions.data?.length} context={sourceStatus(subscriptions) ?? `已知未完成 ${knownIncomplete} 个`} tone="subscription" icon={Boxes} href={linkTo('subscriptions')} />
+        <Metric label="应用订阅" value={subscriptions.data?.length} context={sourceStatus(subscriptions) ?? (group?'组内已绑定或待核实':`已知未完成 ${knownIncomplete} 个`)} tone="subscription" icon={Boxes} href={linkTo('subscriptions')} />
         <Metric label="Helm 失败发布" value={releases.data ? counts.failed : undefined} context={releaseContext} tone="failed" icon={CircleAlert} href={linkTo('releases', { phase: 'failed' })} />
         <Metric label="Helm 等待中的发布" value={releases.data ? counts.pending : undefined} context={releaseContext} tone="pending" icon={Clock3} href={linkTo('releases', { phase: 'pending' })} />
       </section>
@@ -215,18 +227,19 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
       </div>
       <div className="ov-columns">
         <section className="ov-panel" aria-label="订阅分发进度">
-          <header className="ov-panel-head"><h2>订阅分发进度</h2><a className="ov-link" href={linkTo('subscriptions')}>查看订阅 <ArrowRight size={14} aria-hidden="true" /></a></header>
+          <header className="ov-panel-head"><h2>订阅分发进度</h2><WorkspaceLink className="ov-link" href={linkTo('subscriptions')}>查看订阅 <ArrowRight size={14} aria-hidden="true" /></WorkspaceLink></header>
           <SourceNotice source={subscriptions} />
-          <p className="ov-notice">{subscriptionCoverage(clusters, subscriptions)}</p>
+          <p className="ov-notice">{subscriptionCoverage(clusters,subscriptions,group)}</p>
           {subscriptions.data && (subscriptions.data.length ? (
             <div className="ov-scroll">
               <table className="ov-subscriptions">
-                <thead><tr><th scope="col">订阅</th><th scope="col">目标</th><th scope="col">已回报</th><th scope="col">已完成</th><th>完成进度</th></tr></thead>
+                <thead><tr><th scope="col">订阅</th>{group && <th scope="col">组内绑定</th>}<th scope="col">{group?'全局期望':'目标'}</th><th scope="col">{group?'全局回报':'已回报'}</th><th scope="col">{group?'全局完成':'已完成'}</th><th>{group?'全局进度':'完成进度'}</th></tr></thead>
                 <tbody>{preview?.map(subscription => (
                   <tr key={`${subscription.namespace}/${subscription.name}`}>
-                    <th scope="row"><a href={linkTo('propagation-status', { namespace: subscription.namespace || 'default', name: subscription.name })}>
+                    <th scope="row"><WorkspaceLink href={linkTo('propagation-status', { namespace: subscription.namespace || 'default', name: subscription.name })}>
                       <strong>{subscription.name}</strong><small>{subscription.namespace || 'default'}</small>
-                    </a></th>
+                    </WorkspaceLink></th>
+                    {group && <td>{bindingLabel(group.bindings.get(subscription)!)}</td>}
                     <td>{subscription.desiredReleases}</td><td>{subscription.observedReleases}</td>
                     <td>{subscription.completionKnown ? subscription.completedReleases : <span className="ov-unknown">未知</span>}</td>
                     <td>{subscription.completionKnown && subscription.desiredReleases > 0
@@ -243,14 +256,14 @@ export function Overview({ clusters, releases, subscriptions, materials }: Overv
         <ReleaseDistribution releases={releases} counts={counts} />
         <section className="ov-panel" aria-label="分发物料">
           <header className="ov-panel-head">
-            <h2>分发物料</h2>
+            <h2>{group?'分发物料 · 全局':'分发物料'}</h2>
             {materialCounts && <span className="ov-total">共 {Object.values(materialCounts).reduce((sum, n) => sum + n, 0)} 项</span>}
           </header>
           <SourceNotice source={materials} />
           {materialCounts && (
             <dl className="ov-materials">
               {materialTypes.map(([key, label]) => (
-                <div key={key}><dt><a className="ov-link" href={linkTo('subscriptions', { view: key.toLowerCase() })}>{label}</a></dt><dd>{materialCounts[key].toLocaleString()}</dd></div>
+                <div key={key}><dt><WorkspaceLink className="ov-link" href={linkTo('subscriptions', { view: key.toLowerCase() })}>{label}</WorkspaceLink></dt><dd>{materialCounts[key].toLocaleString()}</dd></div>
               ))}
             </dl>
           )}

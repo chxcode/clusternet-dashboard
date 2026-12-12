@@ -1,3 +1,4 @@
+import { WorkspaceLink } from './WorkspaceLink';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Boxes, ChevronDown, GitCompareArrows, Layers, type LucideIcon } from 'lucide-react';
 import {
@@ -27,11 +28,11 @@ function Notice({ result, label }: { result: DataResult<unknown>; label: string 
   return null;
 }
 
-function ReleaseLink({ release }: { release: HelmRelease }) {
+export function ReleaseLink({ release }: { release: HelmRelease }) {
   const params = new URLSearchParams({ namespace: release.namespace || '', name:release.name });
-  return <a className="inventory-link" href={pathForPage('releases') + '?' + params}>
+  return <WorkspaceLink className="inventory-link" href={pathForPage('releases') + '?' + params}>
     {instanceKey(release) || qualified(release)} · {releasePhaseLabel(release.phase)}
-  </a>;
+  </WorkspaceLink>;
 }
 
 function FeedEvidence({ application }: { application: ClusterApplication }) {
@@ -99,7 +100,7 @@ function Applications({ cluster, revision = 0 }: ClusterProps) {
     {visible.map(app => {
       const params = new URLSearchParams({ namespace:app.namespace!, name:app.name });
       return <div key={qualified(app)} className="relation-application">
-        <div>{app.namespace ? <a className="inventory-link" href={pathForPage('propagation-status') + '?' + params}>{qualified(app)}</a> :
+        <div>{app.namespace ? <WorkspaceLink className="inventory-link" href={pathForPage('propagation-status') + '?' + params}>{qualified(app)}</WorkspaceLink> :
           <strong>{app.name} · 订阅命名空间未知</strong>}
           <small>{app.matched == null ? '标签未知' : app.matched ? '标签匹配' : '标签不匹配'} · {app.bound == null ? '绑定未知' : app.bound ? '已绑定' : '未绑定'}</small>
         </div>
@@ -163,7 +164,7 @@ function Compare({ detail, revision = 0 }: SubscriptionProps) {
       <tbody>{rows.map(({ target, release:r, issue, different }, index) => <tr key={index}>
         <th scope="row">{qualified(target)}</th>
         {r ? <>
-          <td data-label="安装命名空间 / 实例"><a className="inventory-link" href={pathForPage('releases') + '?' + new URLSearchParams({ namespace:r.namespace!,name:r.name })}>{instanceKey(r)}</a></td>
+          <td data-label="安装命名空间 / 实例"><WorkspaceLink className="inventory-link" href={pathForPage('releases') + '?' + new URLSearchParams({ namespace:r.namespace!,name:r.name })}>{instanceKey(r)}</WorkspaceLink></td>
           <td data-label="目标 Chart 版本" data-phase={different ? 'different' : ''}>{r.chartVersion || '未知'}</td>
           <td data-label="阶段" data-phase={releasePhaseGroup(r.phase)}>{releasePhaseLabel(r.phase)}</td>
           <td data-label="修订号">{r.revision ?? '未知'}</td><td data-label="最近部署">{lastDeployment(r.lastDeployed)}</td>
@@ -179,10 +180,6 @@ function Overrides({ detail, revision = 0 }: SubscriptionProps) {
   const target = detail.targetClusters.find(t => qualified(t) === targetID) || detail.targetClusters[0];
   const feedID = (f:Feed) => [f.apiVersion,f.kind,qualified(f)].join(' · ');
   const resource = detail.feeds.find(f => feedID(f) === resourceID) || detail.feeds[0];
-  const load = useCallback((signal:AbortSignal) => fetchClusterGlobalizations(target.namespace!, target.name, signal),
-    [target.namespace, target.name]);
-  const globals = useResource(load, !!target.namespace, revision);
-  const locals = useResource(fetchLocalizations, !!target.namespace, revision);
   return <>
     <div className="relation-controls">
       <select aria-label="选择覆盖资源" value={feedID(resource)} onChange={e => setResource(e.target.value)}>
@@ -193,6 +190,18 @@ function Overrides({ detail, revision = 0 }: SubscriptionProps) {
       </select>
     </div>
     <p className="relation-current">当前资源 · {feedID(resource)}</p>
+    <OverrideMatches target={target} resource={resource} revision={revision}/>
+  </>;
+}
+
+export function OverrideMatches({target,resource,revision}:{
+  target:Pick<Cluster,'namespace'|'name'>; resource:Feed; revision:number;
+}) {
+  const load = useCallback((signal:AbortSignal) => fetchClusterGlobalizations(target.namespace!, target.name, signal),
+    [target.namespace, target.name]);
+  const globals = useResource(load, !!target.namespace, revision);
+  const locals = useResource(fetchLocalizations, !!target.namespace, revision);
+  return <>
     {!target.namespace || !resource.apiVersion || !resource.kind || !resource.name ?
       <p>资源身份或集群专属命名空间不完整，无法确认覆盖关系。</p> : <>
         <p>按当前配置匹配，阶段内优先级由低到高。ApplyLater 在新建对象或相关对象下次更新时应用，ApplyNow 请求立即应用。缺少逐条应用回报，实际生效情况未知。</p>
@@ -220,7 +229,7 @@ function Stage({result,feed,namespace}:{result:DataResult<OverrideResource[]>;fe
         const params = new URLSearchParams({view:namespace ? 'localizations':'globalizations',resource: (rule.namespace || '')+'/'+rule.name});
         const uncertain = missingPriority || rules.some(r => r !== rule && r.priority === rule.priority);
         return <div key={qualified(rule)} className="relation-rule">
-          <a className="inventory-link" href={pathForPage('subscriptions')+'?'+params}>{qualified(rule)}</a>
+          <WorkspaceLink className="inventory-link" href={pathForPage('subscriptions')+'?'+params}>{qualified(rule)}</WorkspaceLink>
           <small>优先级 {rule.priority ?? '未知'} · {rule.policy || '策略未知'}{uncertain && ' · 顺序未确定'}</small>
           <p>{namespace ? '专属命名空间匹配 · '+namespace : rule.invalidSelector ? '选择器无法解析，匹配未知' :
             rule.clusterSelector ? '集群标签满足 '+rule.clusterSelector : '适用于全部集群'}</p>

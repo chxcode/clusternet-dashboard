@@ -1,3 +1,7 @@
+import { ViewingGroup, WorkspaceLink } from './WorkspaceLink';
+import { FleetSelector } from './FleetSelector';
+import { projectGroup } from './fleetGroups';
+import { PreferenceSync, usePreferenceScope } from './PreferenceSync';
 import { CoverageChecks } from './CoverageChecks';
 import { environmentFilter } from './Environment';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
@@ -13,7 +17,7 @@ import { clusterListHref, sourceFromParams, type RemoteSource } from './remoteDi
 import { ClusterFilters, type ClusterFilterValue } from './ClusterFilters';
 import { ClusterList } from './ClusterList';
 import { DiagnosticsPanel } from './Diagnostics';
-import { filterClusters } from './clusterFiltering';
+import { filterClusters, matchesCluster } from './clusterFiltering';
 import { Overview } from './Overview';
 import { PropagationFilterControls } from './PropagationFilterControls';
 import { PropagationSummary } from './PropagationSummary';
@@ -62,7 +66,7 @@ function AppResources(props: ComponentProps<typeof LazyAppResources>) {
 
 function RemoteUnavailable({ message }: { message: string }) {
   return <p className="workspace-message" role="status">{message}{' '}
-    <a className="inventory-link" href={clusterListHref()}>返回子集群列表</a></p>;
+    <WorkspaceLink className="inventory-link" href={clusterListHref()}>返回子集群列表</WorkspaceLink></p>;
 }
 
 const clusterTitles: ReadonlyMap<string, string> = new Map([
@@ -117,7 +121,12 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   // A refresh starts with the context request. Keep each cluster's cached data under its own identity.
   const dataRevision = context.updatedAt ?? 0;
   const scope = context.data?.name ?? '';
-  const preferenceScope = JSON.stringify([scope,context.data?.account ?? '']);
+  const localScope = JSON.stringify([scope,context.data?.account ?? '']);
+  const sync = usePreferenceScope(localScope, ready && context.data?.preferenceSync && context.data.account
+    ? context.data.preferenceScope : undefined);
+  const unavailable=!!context.data?.preferenceUnavailable;
+  const preferenceScope=unavailable?'unavailable':sync.current;
+  const groupID = params.get('group') || '';
   const preferences = useClusterPreferences(preferenceScope);
   const overview = page === 'overview';
   const propagation = page === 'propagation-status';
@@ -136,7 +145,9 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const registrations = useResource(fetchRegistrations, ready && registrationPage, dataRevision, scope);
   const helmCharts = useResource(fetchHelmCharts, ready && (distributionTab === 'helmcharts' || subscriptionList), dataRevision, scope);
   const bases = useResource(fetchBases, ready && distributionTab === 'bases', dataRevision, scope);
-  const clusters = useResource(fetchClusters, ready && (overview || coverage || (page === 'managed-clusters' && !registrationPage && !remotePage)), dataRevision, scope);
+  const showGroup = overview || coverage || propagation || page==='releases' ||
+    (subscriptionList && !manifestPage) || (page==='managed-clusters' && !registrationPage && !remotePage);
+  const clusters = useResource(fetchClusters, ready && (showGroup || registrationPage || manifestPage || distributionTab==='helmcharts'), dataRevision, scope);
   const releases = useResource(fetchHelmReleases, ready && (overview || page === 'releases'), dataRevision, scope);
   const trackReleases = !!context.data?.releaseTriage;
   const deleteEnabled = !!context.data?.releaseDeletion;
@@ -146,9 +157,6 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const access = !operations.length ? '只读' : operations.length===1 && context.data?.labelEditing ? '标签编辑已启用' : '操作已启用';
   const refreshReleases = () => setRefresh(n => n + 1);
   const followUp = useResource(fetchTriageStates, ready && trackReleases && page === 'releases', dataRevision, scope);
-  const releaseRows = trackReleases && followUp.data ? releases.data?.map(release => ({
-    ...release, triage: release.triageIncident ? followUp.data?.[release.triageIncident] : undefined,
-  })) : releases.data;
   const subscriptions = useResource(fetchSubscriptions, ready && (overview || coverage || subscriptionList || propagation || distributionTab === 'helmcharts'), dataRevision, scope);
   const manifests = useResource(fetchManifests, ready && (overview || subscriptionList), dataRevision, scope);
   const globalizations = useResource(fetchGlobalizations, ready && (overview || distributionTab === 'globalizations'), dataRevision, scope);
@@ -161,6 +169,21 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
     fetchSubscriptionDetail(selectedNamespace, selectedName, signal), [selectedNamespace, selectedName]);
   const detail = useResource(loadDetail, ready && propagation && !!selectedName, dataRevision, scope);
 
+  const group = useMemo(()=>projectGroup(groupID,preferences.groups,clusters.data,subscriptions.data,releases.data,detail.data),
+    [groupID,preferences.groups,clusters.data,subscriptions.data,releases.data,detail.data]);
+  const viewedClusters = group ? group.members : clusters.data;
+  const viewedSubscriptions = group ? group.subscriptions : subscriptions.data;
+  const viewedDetail = group ? group.detail : detail.data;
+  const viewedReleases = group ? group.releases : releases.data;
+  const releaseRows = trackReleases && followUp.data ? viewedReleases?.map(release => ({
+    ...release, triage: release.triageIncident ? followUp.data?.[release.triageIncident] : undefined,
+  })) : viewedReleases;
+  const outside = group && viewedClusters && page==='managed-clusters' &&
+    (params.has('inspect') || params.has('clusterName')) &&
+    !viewedClusters.some(c=>(!params.has('inspect')||params.get('inspect')===(c.namespace||'')+'/'+c.name) &&
+      matchesCluster(params,c.name,c.namespace,c.clusterId));
+  const outsideRelease = group && page==='releases' && params.has('name') &&
+    releases.data?.some(r=>r.name===params.get('name') && r.namespace===params.get('namespace') && !group.releases?.includes(r));
   const materialSources = [manifests, globalizations, localizations, feedInventories];
   const materials = {
     data: manifests.data && globalizations.data && localizations.data && feedInventories.data
@@ -178,6 +201,7 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
     'propagation-status': selectedName ? [subscriptions, detail] : [subscriptions], diagnostics: [diagnostics],
   };
   const sources = ready ? sourcesByPage[page] : [context];
+  if (ready && showGroup && !sources.includes(clusters)) sources.push(clusters);
   const busy = context.loading || sources.some(source => source.loading);
   const updated = ready ? lastUpdate(sources) : undefined;
   const partial = Boolean(context.error || sources.some(source => source.error));
@@ -212,6 +236,7 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
     const dest = new URL(anchor.href);
     if (dest.origin !== window.location.origin || !pages.some(item => pathForPage(item.id) === dest.pathname)) return;
     event.preventDefault();
+    if (groupID && !dest.searchParams.has('group')) dest.searchParams.set('group', groupID);
     navigate(dest.pathname + dest.search);
   }
   function selectSubscription(sub: Subscription) {
@@ -233,11 +258,11 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
     return () => window.removeEventListener('keydown', escape);
   }, [mobileNav]);
 
-  return <div className="app-frame" onClick={handleLink}>
+  return <ViewingGroup.Provider value={groupID}><div className="app-frame" onClick={handleLink}>
     <aside className={mobileNav ? 'sidebar is-open' : 'sidebar'}>
-      <a href={pathForPage('overview')} className="sidebar-brand">
+      <WorkspaceLink href={pathForPage('overview')} className="sidebar-brand">
         <BrandMark/><strong>Clusternet</strong>
-      </a>
+      </WorkspaceLink>
       <button ref={menuButton} className="nav-trigger" type="button" aria-label={mobileNav ? '关闭导航' : '打开导航'}
         aria-controls="workspace-navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}>
         {mobileNav ? <X size={20} /> : <Menu size={20} />}
@@ -248,17 +273,17 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
             <Fragment key={id}>
               {groups[id] && <div className="nav-label">{groups[id]}</div>}
               {id==='propagation-status' ? <>
-                <a href={pathForPage('subscriptions')+'?view=coverage'} aria-current={coverage?'page':undefined}>
-                  <ListChecks size={18}/><span>应用覆盖检查</span></a>
-                <a href={pathForPage('subscriptions')+'?view=manifests'} aria-current={resourcesPage?'page':undefined}>
-                  <GitFork size={18}/><span>分发资源</span></a>
-              </> : <a href={pathForPage(id)}
+                <WorkspaceLink href={pathForPage('subscriptions')+'?view=coverage'} aria-current={coverage?'page':undefined}>
+                  <ListChecks size={18}/><span>应用覆盖检查</span></WorkspaceLink>
+                <WorkspaceLink href={pathForPage('subscriptions')+'?view=manifests'} aria-current={resourcesPage?'page':undefined}>
+                  <GitFork size={18}/><span>分发资源</span></WorkspaceLink>
+              </> : <WorkspaceLink href={pathForPage(id)}
                 aria-current={id==='subscriptions' ? (propagation || (subscriptionList && !manifestPage) ? 'page' : undefined)
                   : id===page && !registrationPage ? 'page' : undefined}>
                 <Icon size={18} aria-hidden="true" /><span>{label}</span>
-              </a>}
-              {id === 'managed-clusters' && <a className="registration-shortcut" href={pathForPage(id) + '?view=registrations'}
-                aria-current={registrationPage ? 'page' : undefined}><ListChecks size={15} aria-hidden="true" /><span>子集群注册</span></a>}
+              </WorkspaceLink>}
+              {id === 'managed-clusters' && <WorkspaceLink className="registration-shortcut" href={pathForPage(id) + '?view=registrations'}
+                aria-current={registrationPage ? 'page' : undefined}><ListChecks size={15} aria-hidden="true" /><span>子集群注册</span></WorkspaceLink>}
             </Fragment>)}
         </nav>
         <div className="nav-access">父集群面板 · {access}
@@ -286,7 +311,12 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       </header>
       <div className="page-inner">
-        <header className="page-heading"><h1>{title}</h1><div className="refresh-controls">
+        <header className="page-heading"><div className="fleet-heading"><h1>{title}</h1>
+          {ready && showGroup && <FleetSelector key={preferenceScope} preferences={preferences} active={groupID}
+            clusters={clusters.data} count={clusters.data && viewedClusters?.length} disabled={unavailable || !clusters.data || !!clusters.error}
+            onSelect={id=>updateQuery({group:id,page:''})}/>}
+          {sync.shared && !remotePage && <PreferenceSync key={sync.shared} {...sync} account={context.data!.account!}/>}
+        </div><div className="refresh-controls">
           {!remotePage && <span aria-live="polite">{refreshLabel}</span>}
           <button type="button" className="refresh-button" aria-label="刷新" title="刷新" disabled={busy} onClick={() => setRefresh(n => n + 1)}>
             <RefreshCw size={14} className={busy ? 'spinning' : ''} />刷新
@@ -295,27 +325,38 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
           {ready && (overview || page==='subscriptions' || propagation || page==='releases') &&
             <NewRelease key={JSON.stringify([preferenceScope,page])} native={context.data?.nativePublishing} helm={context.data?.chartDeployment} refresh={()=>setRefresh(n=>n+1)}/>}
         </div></header>
+        {ready && unavailable && !remotePage && <p className="fleet-notice" role="alert">偏好存储暂时不可用，已暂停读取和编辑。原有数据仍保留，请刷新重试。</p>}
+        {ready && group && showGroup && <>
+          {group.invalid ? <p className="fleet-notice" role="alert">分组已删除或当前账号无法读取。请切换分组或返回全部集群。</p>
+            : clusters.error ? <p className="fleet-notice">集群清单读取失败，无法确认最新分组范围。</p>
+            : clusters.data && !group.members.length && <p className="fleet-notice">当前分组没有可确认的成员。请调整条件或返回全部集群。</p>}
+          {group.unresolved>0 && <p className="fleet-notice">{group.unresolved} 个注册 ID 缺失或重复，未计入本组。</p>}
+          {clusters.data && outsideRelease && <p className="fleet-notice">该 Helm 发布位于组外或归属待核实。请切换分组查看。</p>}
+          {clusters.data && outside && <p className="fleet-notice">链接中的站点不在当前组内或身份已变化。请核对后切换分组。</p>}
+          {(overview || page==='releases') && group.unknownReleases>0 && <p className="fleet-notice">{group.unknownReleases} 条 Helm 记录归属未知，未计入组内统计。</p>}
+        </>}
+        {ready && group && (registrationPage || resourcesPage) && <p className="fleet-notice">此页展示全局资源，不受查看分组限制。</p>}
         {context.error && <p className="feedback-error" role="alert">无法更新父集群信息 · {context.error}</p>}
         {!ready && !hostDirectoryReady ? <section className="workspace-message"><Activity size={22} />
           {context.loading ? '正在读取父集群配置…' : context.error ? '无法读取工作区，请重试刷新。' : '尚未配置 Kubernetes 客户端。配置父集群后重新启动服务即可查看数据。'}
         </section> : <>
-          {overview && <Overview clusters={clusters} releases={releases} subscriptions={subscriptions} materials={materials} />}
+          {overview && <Overview clusters={clusters} releases={releases} subscriptions={subscriptions} materials={materials} group={group} />}
           {page === 'managed-clusters' && !remotePage && <CatalogNavigation clusters view={registrationPage ? 'registrations' : ''} />}
-          {registrationPage && <Suspense fallback={<p role="status">加载注册请求…</p>}><RegistrationCatalog result={registrations} deletionEnabled={context.data?.failedRegistrationDeletion} onRefresh={() => setRefresh(n => n + 1)} /></Suspense>}
+          {registrationPage && <Suspense fallback={<p role="status">加载注册请求…</p>}><RegistrationCatalog clusters={clusters} result={registrations} deletionEnabled={context.data?.failedRegistrationDeletion} onRefresh={() => setRefresh(n => n + 1)} /></Suspense>}
           {remotePage && <ClusterWorkspace key={JSON.stringify([scope, remoteSource, clusterView])} view={clusterView}
             source={remoteSource} revision={dataRevision} diagnostics={context.data?.remoteDiagnostics} hosts={context.data?.hostConnections}
             nodeTerminal={context.data?.nodeTerminal} kubectl={!!context.data?.childKubectl} />}
           {page === 'managed-clusters' && !registrationPage && !remotePage && <>
             {environment && <button type="button" className="cw-exact" aria-label={'移除环境筛选 '+environment.text}
               onClick={()=>updateQuery({environment:'',version:'',page:'',inspect:''})}>{environment.text}<X size={14}/></button>}
-            <ClusterFilters preferences={preferences} clusters={clusters.data || []} value={clusterFilter} onChange={(next, resetScope) => updateQuery({
+            <ClusterFilters preferences={unavailable?undefined:preferences} clusters={viewedClusters || []} value={clusterFilter} onChange={(next, resetScope) => updateQuery({
               ...(resetScope && {environment:'',version:'',clusterName:'',clusterNamespace:'',clusterRef:''}), favorites:next.favorites?'1':'',
               status: next.status === 'all' ? '' : next.status, page:'', inspect:'', app: next.app === 'all' ? '' : next.app, q: next.labelQuery,
             }, next.labelQuery !== clusterFilter.labelQuery)} />
-            <ClusterList clusterPropertyEditing={context.data?.clusterPropertyEditing} preferences={preferences} key={JSON.stringify([preferenceScope, clusterFilter])} remoteDiagnostics={context.data?.remoteDiagnostics} hostConnections={context.data?.hostConnections || context.data?.nodeTerminal} params={params} onQuery={updateQuery} childKubectl={context.data?.childKubectl}
+            <ClusterList allClusters={clusters.data} preferenceScope={preferenceScope} revision={dataRevision} clusterPropertyEditing={context.data?.clusterPropertyEditing} preferences={unavailable?undefined:preferences} key={JSON.stringify([preferenceScope, clusterFilter])} remoteDiagnostics={context.data?.remoteDiagnostics} hostConnections={context.data?.hostConnections || context.data?.nodeTerminal} params={params} onQuery={updateQuery} childKubectl={context.data?.childKubectl}
               renderDetails={cluster=><ClusterApplications cluster={cluster} revision={dataRevision} />}
-              labelEditing={context.data?.labelEditing} onSaved={() => setRefresh(n => n + 1)} clusters={filterClusters(environment ? (clusters.data ?? []).filter(environment.matches) : clusters.data ?? [], clusterFilter, preferences)}
-              totalCount={clusters.data?.length} loading={clusters.data === undefined && clusters.loading}
+              labelEditing={context.data?.labelEditing} onSaved={() => setRefresh(n => n + 1)} clusters={filterClusters(environment ? (viewedClusters ?? []).filter(environment.matches) : viewedClusters ?? [], clusterFilter, preferences)}
+              totalCount={viewedClusters?.length} loading={clusters.data === undefined && clusters.loading}
               error={clusters.error} onClear={() => updateQuery({environment:'',version:'',favorites:'',clusterName:'',clusterNamespace:'',clusterRef:'',page:'',inspect:'',status:'',app:'',q:''})} />
           </>}
           {page === 'releases' && trackReleases && followUp.error && <p className="feedback-error" role="alert">工作台跟进记录读取失败 · {followUp.error}</p>}
@@ -324,35 +365,36 @@ function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
             remoteDiagnostics={context.data?.remoteDiagnostics} triageEnabled={trackReleases && !!followUp.data && !followUp.error} onTriageSaved={refreshReleases}
             deleteEnabled={deleteEnabled} onDeleted={refreshReleases} onRefresh={refreshReleases} releasesUpdatedAt={releases.updatedAt}
             revision={dataRevision} params={params} onQuery={updateQuery} />}
-          {coverage && <CoverageChecks clusters={clusters} subscriptions={subscriptions} preferenceScope={preferenceScope}/>}
+          {coverage && !unavailable && <CoverageChecks revision={dataRevision} groupClusters={group?.members} groupName={group?.name} clusters={clusters} subscriptions={subscriptions} preferenceScope={preferenceScope}/>}
           {page === 'subscriptions' && !coverage && <CatalogNavigation view={manifestPage?'manifests':distributionTab} />}
           <Suspense fallback={<p role="status">加载分发资源…</p>}>
           {distributionTab === 'globalizations' && <DistributionCatalog key={JSON.stringify([scope,location])} view={distributionTab} result={globalizations} />}
           {distributionTab === 'localizations' && <DistributionCatalog key={JSON.stringify([scope,location])} view={distributionTab} result={localizations} />}
-          {distributionTab === 'helmcharts' && <DistributionCatalog key={JSON.stringify([scope,location])} view={distributionTab} result={helmCharts} subscriptions={subscriptions}
+          {distributionTab === 'helmcharts' && <DistributionCatalog key={JSON.stringify([scope,location])} view={distributionTab} result={helmCharts} subscriptions={subscriptions} clusters={clusters}
             versionEditing={context.data?.chartVersionEditing} deploymentEnabled={context.data?.chartDeployment} sourceEditing={context.data?.chartSourceEditing} onVersionSaved={() => setRefresh(n => n + 1)} />}
           {distributionTab === 'bases' && <DistributionCatalog view={distributionTab} result={bases} />}
           {distributionTab === 'feedinventories' && <DistributionCatalog view={distributionTab} result={feedInventories} />}
           </Suspense>
-          {subscriptionList && <AppResources onlyManifests={manifestPage} onlySubscriptions={!manifestPage} charts={helmCharts} headerPublishing nativePublishing={context.data?.nativePublishing} onPublished={() => setRefresh(n => n + 1)} subscriptions={subscriptions.data} manifests={manifests.data}
+          {subscriptionList && <AppResources key={location} clusters={clusters} group={manifestPage?undefined:group} onlyManifests={manifestPage} onlySubscriptions={!manifestPage} charts={helmCharts} headerPublishing nativePublishing={context.data?.nativePublishing} onPublished={() => setRefresh(n => n + 1)} subscriptions={subscriptions.data} manifests={manifests.data}
             subscriptionError={subscriptions.error} manifestError={manifests.error} />}
           {propagation && <>
-            <a className="back-subscriptions" href={pathForPage('subscriptions')}>← 返回应用分发</a>
-            <SubscriptionPicker subscriptions={subscriptions.data || []} loading={!subscriptions.data && subscriptions.loading}
+            <WorkspaceLink className="back-subscriptions" href={pathForPage('subscriptions')}>← 返回应用分发</WorkspaceLink>
+            <SubscriptionPicker subscriptions={viewedSubscriptions || []} loading={!subscriptions.data && subscriptions.loading}
               error={subscriptions.error} selectedSubscription={selectedName ? {name:selectedName, namespace:selectedNamespace} : undefined} onSelect={selectSubscription} />
             {selectedName ? <>
               {detail.error && <p className="feedback-error" role="alert">订阅详情未更新 · {detail.error}</p>}
-              {detail.data ? <>
-                <PropagationSummary detail={detail.data} />
+              {viewedDetail ? <>
+                {group && <p className="fleet-notice">{group.detailUnknown?'部分绑定信息待核实。':!viewedDetail.targetClusters.length?'该订阅没有可确认的组内目标。':''}回报和站点仅展示组内数据，订阅配置及期望发布数为全局值。</p>}
+                <PropagationSummary detail={viewedDetail} grouped={!!group} />
                 <PropagationFilterControls value={filter} onChange={value => updateQuery({filter:value === 'all' ? '' : value})} />
-                <SubscriptionDetailView detail={detail.data} filter={filter} />
-                <SubscriptionRelations key={JSON.stringify([scope,selectedNamespace,selectedName])} detail={detail.data} revision={dataRevision}/>
+                <SubscriptionDetailView detail={viewedDetail} grouped={!!group} filter={filter} />
+                <SubscriptionRelations key={JSON.stringify([scope,selectedNamespace,selectedName])} detail={viewedDetail} revision={dataRevision}/>
               </> : detail.loading && <p className="workspace-message" role="status">正在加载 {selectedNamespace} / {selectedName}…</p>}
-            </> : <AppResources onlySubscriptions manifests={undefined} subscriptions={subscriptions.data} subscriptionError={subscriptions.error}/>}
+            </> : <AppResources group={group} clusters={clusters} onlySubscriptions manifests={undefined} subscriptions={subscriptions.data} subscriptionError={subscriptions.error}/>}
           </>}
           {page === 'diagnostics' && <DiagnosticsPanel diagnostics={diagnostics.data} loading={!diagnostics.data && diagnostics.loading} error={diagnostics.error} />}
         </>}
       </div>
     </main>
-  </div>;
+  </div></ViewingGroup.Provider>;
 }

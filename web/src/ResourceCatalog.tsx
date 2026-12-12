@@ -1,19 +1,22 @@
+import { WorkspaceLink } from './WorkspaceLink';
+import { registrationState } from './registrationEvidence';
 import { useId, useState, type ReactNode } from 'react';
-import type { DistributionBase, Feed, FeedInventory, HelmChart, OverrideResource, Registration, Subscription } from './api';
+import type { Cluster, DistributionBase, Feed, FeedInventory, HelmChart, OverrideResource, Registration, Subscription } from './api';
 import { pathForPage } from './routing';
-import { clusterParams } from './clusterFiltering';
+import { clusterParams, clusterURL } from './clusterFiltering';
 import type { DataResult } from './useResource';
 import { ChartVersionEditor } from './ChartVersionEditor';
 import { SourceFileEditor } from './SourceFileEditor';
 import { ChartDeployment } from './DeploymentDialog';
 import { RegistrationWithdrawal, RegistrationReceipt, type RegistrationDeletionReceipt } from './RegistrationWithdrawal';
 import { CopyButton } from './CopyButton';
-import { chartFeed, referencesByFeed, ReferenceList } from './ResourceReferences';
+import { chartFeed, referenceIndex, matchesImpact, type Impact } from './resourceImpact';
+import { ReferenceFilter, ReferenceList } from './ResourceReferences';
 import { distributionTabs } from './CatalogNavigation';
 export { distributionView } from './CatalogNavigation';
 
 function clusterLink(name?: string, namespace?: string) {
-  return name ? <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(name,namespace)}>{name}</a> : '未提供';
+  return name ? <WorkspaceLink className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(name,namespace)}>{name}</WorkspaceLink> : '未提供';
 }
 
 function feedName(feed: Feed) {
@@ -29,7 +32,7 @@ function localTime(value?: string) {
 }
 type Row = {
   id: string; name: string; namespace?: string; search: string;
-  cells: ReactNode[]; details: ReactNode; status?: string; requestedNamespace?: string;
+  impact?: Impact; cells: ReactNode[]; details: ReactNode; status?: string; requestedNamespace?: string;
   clusterName?: string; deleting?: boolean; rowAction?: ReactNode; detailAction?:ReactNode; failureReason?:string;
 };
 
@@ -44,7 +47,7 @@ function registrationStatus(status?:string) {
 }
 
 function RegistrationRow({ row }: { row: Row }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(() => new URLSearchParams(window.location.search).get('registration') === row.id);
   const detailId = useId();
   return <>
     <tr>
@@ -69,13 +72,15 @@ function CatalogTable({ title, columns, rows, result, action, registration = fal
 }) {
   const params = new URLSearchParams(window.location.search);
   const focus = params.get('resource') || (params.get('name') && params.get('namespace') ? params.get('namespace') + '/' + params.get('name') : '');
-  const [selected, setSelected] = useState(registration ? '' : focus);
+  const [selected, setSelected] = useState(registration ? params.get('registration') || '' : focus);
   const [query, setQuery] = useState('');
+  const [refFilter,setRefFilter] = useState('all');
   const [status, setStatus] = useState('all');
   const [requestedNS, setRequestedNS] = useState('*');
   const [page, setPage] = useState(0);
   const needle = query.trim().toLowerCase();
   const filtered = rows.filter(row => (!selected || row.id === selected) && (!needle || row.search.toLowerCase().includes(needle)) &&
+    (!row.impact || matchesImpact(row.impact,refFilter)) &&
     (status === 'all' || (row.status || 'unreported') === status) &&
     (requestedNS === '*' || (row.requestedNamespace || '') === requestedNS));
   const pageSize = 20;
@@ -95,6 +100,7 @@ function CatalogTable({ title, columns, rows, result, action, registration = fal
       {rows.length > 0 && <div className="catalog-tools">
         <label>搜索<input type="search" aria-label={'搜索' + title} value={query} placeholder={registration ? '请求名称、集群、ID 或命名空间' : '资源名称、关联对象或配置'}
           onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
+        {rows.some(row=>row.impact) && <ReferenceFilter value={refFilter} onChange={value=>{setRefFilter(value);setPage(0);}}/>}
         {registration && rows.some(row => row.requestedNamespace) && <label>申请命名空间<select value={requestedNS} onChange={e => { setRequestedNS(e.target.value); setPage(0); }}>
           <option value="*">全部命名空间</option><option value="">自动分配</option>
           {[...new Set(rows.map(r => r.requestedNamespace).filter((ns): ns is string => Boolean(ns)))].sort().map(ns => <option key={ns}>{ns}</option>)}
@@ -121,7 +127,23 @@ function CatalogTable({ title, columns, rows, result, action, registration = fal
 const namespaceEvidenceText = { allocated: '同一集群 ID 已有关联的专属命名空间', occupied: '申请名称已被占用',
   terminating: '同名命名空间正在终止', available: '本次查询时名称可用' };
 
-export function RegistrationCatalog({ result, deletionEnabled = false, onRefresh }: {
+function RegistrationProgress({ request, clusters, onRefresh }: {
+  request:Registration; clusters?:DataResult<Cluster[]>; onRefresh?:()=>void;
+}) {
+  const state = registrationState(request,clusters?.error || clusters?.loading ? undefined : clusters?.data);
+  return <>
+    <dt>接入进度</dt><dd><span>{state.label}</span>{' '}
+      {clusters?.error && <small>站点清单待核实 · {clusters.error}</small>}
+      {state.cluster && <WorkspaceLink className="inventory-link" href={clusterURL(state.cluster)}>
+        {state.cluster.namespace}/{state.cluster.name}
+      </WorkspaceLink>}{' '}
+      {onRefresh && <button className="inventory-link" type="button" onClick={onRefresh}>重新检查</button>}
+    </dd>
+  </>;
+}
+
+export function RegistrationCatalog({ result, clusters, deletionEnabled = false, onRefresh }: {
+  clusters?:DataResult<Cluster[]>;
   result: DataResult<Registration[]>; deletionEnabled?: boolean; onRefresh?: () => void;
 }) {
   const [receipts, setReceipts] = useState<RegistrationDeletionReceipt[]>([]);
@@ -149,7 +171,8 @@ export function RegistrationCatalog({ result, deletionEnabled = false, onRefresh
       <dt>审批结果</dt><dd>{r.result || '结果未上报'}{r.failureReason && <small>{r.failureReason}</small>}</dd>
       <dt>集群 ID</dt><dd>{r.clusterID || '未提供'}{r.clusterID && <CopyButton value={r.clusterID} label="复制注册集群 ID" />}</dd>
       <dt>请求 UID</dt><dd>{r.uid || '未提供'}</dd><dt>资源版本</dt><dd>{r.resourceVersion || '未提供'}</dd>
-      <dt>已分配集群</dt><dd>{clusterLink(r.managedCluster,r.dedicatedNamespace)}</dd><dt>已分配命名空间</dt><dd>{r.dedicatedNamespace || '未提供'}</dd>
+      <RegistrationProgress request={r} clusters={result.loading || result.error ? undefined : clusters} onRefresh={onRefresh}/>
+      <dt>已分配集群</dt><dd>{r.managedCluster || '未提供'}</dd><dt>已分配命名空间</dt><dd>{r.dedicatedNamespace || '未提供'}</dd>
       <dt>集群类型 / 同步模式</dt><dd>{r.clusterType || '未提供'} / {r.syncMode || '未提供'}</dd></dl>,
     ...actions(r),
   }));
@@ -160,7 +183,7 @@ export function RegistrationCatalog({ result, deletionEnabled = false, onRefresh
 
 type DistributionProps =
   | { view: 'globalizations' | 'localizations'; result: DataResult<OverrideResource[]> }
-  | { view: 'helmcharts'; result: DataResult<HelmChart[]>; subscriptions?: DataResult<Subscription[]>; versionEditing?: boolean; deploymentEnabled?: boolean; sourceEditing?: boolean; onVersionSaved?: () => void }
+  | { view: 'helmcharts'; result: DataResult<HelmChart[]>; clusters?: DataResult<Cluster[]>; subscriptions?: DataResult<Subscription[]>; versionEditing?: boolean; deploymentEnabled?: boolean; sourceEditing?: boolean; onVersionSaved?: () => void }
   | { view: 'bases'; result: DataResult<DistributionBase[]> }
   | { view: 'feedinventories'; result: DataResult<FeedInventory[]> };
 export function DistributionCatalog(props: DistributionProps) {
@@ -168,25 +191,28 @@ export function DistributionCatalog(props: DistributionProps) {
   let rows: Row[] = [];
   let columns: string[];
   if (props.view === 'helmcharts') {
-    const refs = props.subscriptions && referencesByFeed(props.subscriptions.data,props.subscriptions.error);
+    const refs = props.subscriptions && referenceIndex(props.subscriptions,props.clusters);
     columns = ['Chart / 版本', '目标命名空间', '阶段'];
-    rows = (props.result.data || []).map(c => ({ id: c.namespace + '/' + c.name, name:c.name, namespace:c.namespace,
-      search:[c.name,c.namespace,c.chart,c.version,c.targetNamespace,c.phase].join(' '),
-      cells:[<>{c.chart || '未提供'}<small>{c.version || '版本未指定'}</small>
-        {refs && <ReferenceList source={chartFeed(c)} index={refs} />}
-        {c.namespace && <div className="chart-row-actions"><ChartVersionEditor chart={c} editable={props.versionEditing} onSaved={props.onVersionSaved} />
-          {props.sourceEditing && !props.result.error && <SourceFileEditor chart={c} onSaved={props.onVersionSaved} />}
-          {props.deploymentEnabled && !props.result.error && <ChartDeployment chart={c} />}</div>}</>,
-        c.targetNamespace || '未指定', c.phase || '未上报'],
-      details:<dl><dt>超时</dt><dd>{c.timeoutSeconds === undefined ? '未指定' : c.timeoutSeconds + ' 秒'}</dd>
-        {Object.entries(c.options || {}).map(([key, on]) => <div key={key}><dt>{key}</dt><dd>{on ? '开启' : '关闭'}</dd></div>)}</dl>,
-    }));
+    rows = (props.result.data || []).map(c => {
+      const impact = refs?.(chartFeed(c),props.result.error,c);
+      return { id: c.namespace + '/' + c.name, name:c.name, namespace:c.namespace, impact,
+        search:[c.name,c.namespace,c.chart,c.version,c.targetNamespace,c.phase].join(' '),
+        cells:[<>{c.chart || '未提供'}<small>{c.version || '版本未指定'}</small>
+          {impact && <ReferenceList impact={impact} />}
+          {c.namespace && <div className="chart-row-actions"><ChartVersionEditor chart={c} editable={props.versionEditing} onSaved={props.onVersionSaved} />
+            {props.sourceEditing && !props.result.error && <SourceFileEditor chart={c} onSaved={props.onVersionSaved} />}
+            {props.deploymentEnabled && !props.result.error && <ChartDeployment chart={c} />}</div>}</>,
+          c.targetNamespace || '未指定', c.phase || '未上报'],
+        details:<dl><dt>超时</dt><dd>{c.timeoutSeconds === undefined ? '未指定' : c.timeoutSeconds + ' 秒'}</dd>
+          {Object.entries(c.options || {}).map(([key, on]) => <div key={key}><dt>{key}</dt><dd>{on ? '开启' : '关闭'}</dd></div>)}</dl>,
+      };
+    });
   } else if (props.view === 'bases') {
     columns = ['目标集群', '关联订阅', 'Feed 数'];
     rows = (props.result.data || []).map(b => ({ id:b.namespace+'/'+b.name, name:b.name, namespace:b.namespace,
       search:[b.name,b.namespace,b.clusterName,b.subscriptionName,b.subscriptionNamespace,...(b.feeds || []).map(feedName)].join(' '),
       cells:[clusterLink(b.clusterName,b.namespace), b.subscriptionName && b.subscriptionNamespace ?
-        <a className="inventory-link" href={pathForPage('propagation-status') + '?' + new URLSearchParams({name:b.subscriptionName,namespace:b.subscriptionNamespace})}>{b.subscriptionNamespace} / {b.subscriptionName}</a> : b.subscriptionName || '未提供', b.feeds?.length ?? 0],
+        <WorkspaceLink className="inventory-link" href={pathForPage('propagation-status') + '?' + new URLSearchParams({name:b.subscriptionName,namespace:b.subscriptionNamespace})}>{b.subscriptionNamespace} / {b.subscriptionName}</WorkspaceLink> : b.subscriptionName || '未提供', b.feeds?.length ?? 0],
       details:feedList(b.feeds),
     }));
   } else if (props.view === 'feedinventories') {
