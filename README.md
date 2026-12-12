@@ -14,16 +14,29 @@ Use the dashboard on a Clusternet parent cluster to investigate:
 
 Each child cluster has opt-in remote operations in the **远程运维** column. **kubectl 命令** opens a command window that runs real kubectl against the child. **主机连接** lists its nodes: log in to one in a web terminal that connects through Clusternet, or open it in your SSH client or bastion. Behind an authenticating gateway, **kubectl** runs supported read-only commands in an authorized namespace. A failed release links directly to its Pod events and previous container logs. All of them are off by default, and administrators grant namespace access and node access independently. [Setup and command reference](docs/remote-diagnostics.md)
 
+## Working with the dashboard
+
+- The overview aggregates CPU and memory from each registered cluster’s latest report, including offline sites. Each figure shows its reporting coverage. Allocatable capacity is a ceiling for pods, not live free capacity. Expand the environment breakdown to filter by version or sync mode.
+- Use Ctrl / ⌘ + K to find resources. Optional automatic refresh pauses when the page is hidden or a dialog is open. Parent operations and child terminal modes are shown separately.
+- Expand a child cluster to check onboarding, applications, health and capacity. See [label impact preview and opt-in property editing](docs/managed-clusters.md).
+- Select a subscription in **应用分发** to inspect resource reports. **分发资源** shows references to a resource. See [Helm comparisons and override explanations](docs/application-relations.md).
+- **应用覆盖检查** compares an independently defined target group with subscription bindings. It does not change selectors or certify workload readiness.
+- Site aliases, notes, favorites, saved cluster filters and coverage rules stay in this browser, scoped to the workspace and account. Avoid storing credentials. Clearing site data removes these preferences.
+
 ## Dashboard preview
 
-These screenshots use simulated parent clusters. In the overview, 11 of 12 child clusters are online. Two of the 23 Helm releases have failed, with the release name and reported reason visible alongside subscription progress.
+The screenshots use simulated data. Of the 48 child clusters, 46 are online. One of the 30 subscriptions is incomplete. Two of the 48 Helm releases have failed.
 
 ![Operations overview showing cluster health and Helm release status](docs/screenshots/overview.png)
+
+[Dark mode](docs/screenshots/dark.png) · [Mobile overview](docs/screenshots/overview-mobile.png) · [Distribution matrix](docs/screenshots/report-matrix.png)
+
+The YAML editing and terminal examples below use screenshots from the previous version.
 
 <details>
 <summary>Review child-cluster registration requests</summary>
 
-Filter by requested namespace or approval status. Approved requests are protected, while eligible failed requests have a delete action.
+Filter by requested namespace or approval status. Approved requests are protected. Expand Details for failure information and permitted actions.
 
 ![Registration requests with namespace filters, approval results and available actions](docs/screenshots/registrations.png)
 
@@ -97,12 +110,12 @@ Do not expose the dashboard publicly without authentication.
 
 ## Install or upgrade with Helm
 
-Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.3.1`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
+Point your kubeconfig at the Clusternet parent cluster. The OCI chart installs the matching image `docker.io/changxuan/clusternet-dashboard:v0.4.0`. Run the same command for a first install or an upgrade, using the existing release name and namespace when upgrading.
 
 ```bash
 helm upgrade --install clusternet-dashboard \
   oci://registry-1.docker.io/changxuan/clusternet-dashboard \
-  --version 0.3.1 \
+  --version 0.4.0 \
   --namespace clusternet-system --create-namespace
 ```
 
@@ -190,11 +203,11 @@ With editing enabled, open **子集群 → 编辑标签** to add, change or remo
 
 Set the switches you need to `true`. For a local binary, the corresponding environment variables are `ENABLE_LABEL_EDITING`, `ENABLE_RELEASE_TRIAGE`, `ENABLE_CHART_VERSION_EDITING`, `ENABLE_FAILED_RELEASE_DELETION`, `ENABLE_CHART_DEPLOYMENT`, `ENABLE_CHART_SOURCE_EDITING`, `ENABLE_NATIVE_PUBLISHING` and `ENABLE_FAILED_REGISTRATION_DELETION`.
 
-- **Failure follow-up**. Open a failed release under **发布记录** to mark the incident as investigating or resolved, or reopen it. Team members see the same status and can filter the failure list. Follow-up updates a dedicated ConfigMap and leaves the Helm workload untouched. A newly reported, distinct failure starts open.
-- **Deleting a failed release for redeployment**. Open the failed release under **发布记录** and review the target cluster, namespace and release before confirming deletion. This requests normal Kubernetes deletion of one HelmRelease. Its finalizer can uninstall the workload in the target cluster and interrupt service. The dashboard checks that the release is still failed and that its active controlling Description has the same UID as its owner reference and still declares the chart.
-- **HelmChart impact and version changes**. In a read-only workspace, open **订阅与清单 → HelmChart → 查看影响范围** to see all directly referencing subscriptions, their reported binding counts and the deduplicated target list. With version editing enabled, **更改 Chart 版本** shows the same preview and lets you confirm a new exact version. This updates the source HelmChart's `spec.version` and can roll out to healthy targets too. Verify the version in the chart repository first, then check the release reports for deployment results. Scheduling and overrides can change the effective rollout.
+- **Failure follow-up**. Open a failed release under **Helm 发布记录** to mark the incident as investigating or resolved, or reopen it. Team members see the same status and can filter the failure list. Follow-up updates a dedicated ConfigMap and leaves the Helm workload untouched. A newly reported, distinct failure starts open.
+- **Deleting a failed release for redeployment**. Open the failed release under **Helm 发布记录** and review the target cluster, namespace and release before confirming deletion. This requests normal Kubernetes deletion of one HelmRelease. Its finalizer can uninstall the workload in the target cluster and interrupt service. The dashboard checks that the release is still failed and that its active controlling Description has the same UID as its owner reference and still declares the chart.
+- **HelmChart impact and version changes**. In a read-only workspace, open **分发资源 → HelmChart → 查看影响范围** to see all directly referencing subscriptions, their reported binding counts and the deduplicated target list. With version editing enabled, **更改 Chart 版本** shows the same preview and lets you confirm a new exact version. This updates the source HelmChart's `spec.version` and can roll out to healthy targets too. Verify the version in the chart repository first, then check the release reports for deployment results. Scheduling and overrides can change the effective rollout.
 
-- **Deploying a chart**. Under **订阅与清单 → HelmChart**, choose a source, enter a subscription name (up to 52 characters), select a scope and review the preview. The dashboard creates a Replication Subscription in the source namespace. The installation namespace comes from `spec.targetNamespace` on the chart.
+- **Deploying a chart**. Under **分发资源 → HelmChart**, choose a source, enter a subscription name (up to 52 characters), select a scope and review the preview. The dashboard creates a Replication Subscription in the source namespace. The installation namespace comes from `spec.targetNamespace` on the chart.
   - **Specific clusters** saves the selected registration IDs. Selecting all current search results also produces a fixed list.
   - **Label selector** saves a Kubernetes rule such as `env=prod,region in (east,west)`. Newly registered or relabeled clusters that match become scheduling candidates.
   - **All clusters** saves `clusterAffinity: {}`, covering current and future clusters. Dynamic rules can start with zero matches. The preview checks for subscriptions whose rules could overlap on the same Helm release, including future matches.
@@ -213,7 +226,7 @@ The dashboard writes templates through the parent Shadow API, then creates or up
 
 **Cluster registration.** The sidebar shortcut **子集群注册** opens the request list. Filter by requested namespace or approval status and compare the requested namespace with the dedicated namespace and observed occupancy. The registration request itself is cluster-scoped.
 
-Enable `registrationOperations.deleteFailedRequests` (`ENABLE_FAILED_REGISTRATION_DELETION=true`) to withdraw a failed or denied request, or an unapproved request with an explicitly requested namespace. Check the child configuration and resolve namespace conflicts. Choose **删除请求** in the request row and enter the full request name to confirm. The dashboard checks current identity and allocations and deletes one request. It protects approved requests and requests with an associated dedicated namespace or ManagedCluster.
+Enable `registrationOperations.deleteFailedRequests` (`ENABLE_FAILED_REGISTRATION_DELETION=true`) to withdraw a failed or denied request, or an unapproved request with an explicitly requested namespace. Check the child configuration and resolve namespace conflicts. Expand **详情** in the request row, then choose **删除请求** and enter the full request name to confirm. The dashboard checks current identity and allocations and deletes one request. It protects approved requests and requests with an associated dedicated namespace or ManagedCluster.
 
 Look for a replacement by cluster ID. The v0.14.0 and v0.18.1 agents poll the existing request while waiting for approval. If no replacement appears, the child operator can restart registration after correcting the configuration, for example by restarting the agent. A new UID distinguishes a new attempt. Check for approval and the corresponding ManagedCluster. [Upstream registration guide](https://clusternet.io/docs/tutorials/cluster-management/checking-cluster-registration/)
 
@@ -249,6 +262,11 @@ POST /api/native-workloads/{namespace}/{name}/source
 POST /api/native-workloads/{namespace}/{name}/preview
 POST /api/native-workloads/{namespace}/{name}/apply
 PATCH /api/clusters/{namespace}/{name}/labels
+POST /api/clusters/{namespace}/{name}/label-impact
+POST /api/clusters/{namespace}/{name}/property-snapshot
+PATCH /api/clusters/{namespace}/{name}/properties
+GET /api/clusters/{namespace}/{name}/applications?uid={uid}
+GET /api/clusters/{namespace}/{name}/globalizations
 GET /api/subscriptions
 GET /api/subscriptions/{namespace}/{name}
 GET /api/manifests
@@ -286,7 +304,7 @@ The DELETE request takes the selected HelmRelease's `uid` and `resourceVersion` 
 ## Operational notes
 
 - Open **运行总览** for the current fleet and release counts. Select **失败发布** to filter failed releases, then open a release to see its controller report and related resources. The refresh button reloads the current view.
-- Under **订阅与清单**, check how each subscription distributes its Feeds. `Replication` places a complete copy on each selected target. `Dividing` splits workload replicas across targets using static weights or dynamic scheduling. Open a subscription's distribution details to compare registered clusters, clusters matching its label selectors, and the scheduler's reported bindings. Expand the list of label matches missing from the binding report to investigate individual clusters. The overview counts each registered cluster covered by a binding once across subscriptions. [Clusternet scheduling strategies](https://clusternet.io/docs/tutorials/multi-cluster-apps/)
+- Under **应用分发**, check how each subscription distributes its Feeds. `Replication` places a complete copy on each selected target. `Dividing` splits workload replicas across targets using static weights or dynamic scheduling. Open a subscription's distribution details to compare registered clusters, clusters matching its label selectors, and the scheduler's reported bindings. Expand the list of label matches missing from the binding report to investigate individual clusters. The overview counts each registered cluster covered by a binding once across subscriptions. [Clusternet scheduling strategies](https://clusternet.io/docs/tutorials/multi-cluster-apps/)
 - Under **子集群**, filter by **状态未知** and open a cluster's diagnostics for the controller's reason, last heartbeat and resource snapshot. Capacity and allocatable quantities describe the most recent report. Live utilization requires a separate metrics source.
 - Release filters and subscription selections are reflected in the URL. Opening a release reads its owning Description's status by namespace, name and UID. The drawer shows the HelmRelease and Description reports separately. Parent-cluster events may have expired.
 - **How release recovery works**. Upstream v0.14.0 through v0.18.1 skip ordinary annotation-only HelmRelease updates. During normal deletion, the deployer calls Helm uninstall before releasing the finalizer, regardless of `atomic`. The actual delete event queues the owning Description for reconciliation. It can recreate the release if the chart remains desired and the deployers are available. v0.14.0 also requires the target's AppPusher to be enabled for this creation path. If the controller treats a cluster as lost, it may release the finalizer while workloads remain there. [v0.14.0 creation conditions](https://github.com/clusternet/clusternet/blob/v0.14.0/pkg/hub/deployer/helm/helm.go#L219-L245) · [v0.18.1 update filter](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllers/apps/helmrelease/helmrelease.go#L75-L94) · [uninstall path](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/utils/deployer.go#L145-L159) · [owner notification](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllers/apps/description/description.go#L106-L133) · [lost-cluster handling](https://github.com/clusternet/clusternet/blob/v0.18.1/pkg/controllermanager/deployer/helm/helm.go#L403-L410)
