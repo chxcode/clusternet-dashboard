@@ -161,6 +161,12 @@ spec:
             - name: LABEL_EDITING_ALLOWED_HOSTS
               value: {{ append .Values.labelEditing.allowedHosts (ternary .Values.ingress.host "" .Values.ingress.enabled) | compact | uniq | join "," | quote }}
             {{- end }}
+            {{- if .Values.clusterPropertyEditing.enabled }}
+            - name: ENABLE_CLUSTER_PROPERTY_EDITING
+              value: "true"
+            - name: CLUSTER_PROPERTY_EDITING_ALLOWED_HOSTS
+              value: {{ append .Values.clusterPropertyEditing.allowedHosts (ternary .Values.ingress.host "" .Values.ingress.enabled) | compact | uniq | join "," | quote }}
+            {{- end }}
             - name: BASE_PATH
               value: {{ include "clusternet-dashboard.basePath" . | quote }}
             - name: PORT

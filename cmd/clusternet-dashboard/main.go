@@ -79,6 +79,7 @@ func main() {
 		remoteOption = append(remoteOption, server.WithRemoteDiagnostics(access, gatewayKey))
 	}
 
+	editProperties := os.Getenv("ENABLE_CLUSTER_PROPERTY_EDITING") == "true"
 	editLabels := os.Getenv("ENABLE_LABEL_EDITING") == "true"
 	triage := os.Getenv("ENABLE_RELEASE_TRIAGE") == "true"
 	editCharts := os.Getenv("ENABLE_CHART_VERSION_EDITING") == "true"
@@ -97,7 +98,7 @@ func main() {
 	nodeTerminal := os.Getenv("ENABLE_NODE_TERMINAL") == "true"
 	childKubectl := os.Getenv("ENABLE_CHILD_KUBECTL") == "true"
 	host := os.Getenv("LISTEN_HOST")
-	if (len(remoteOption) != 0 || nodeTerminal || childKubectl || editLabels || triage || editCharts || deleteReleases || deployCharts || editSource || nativePublishing || registrationDelete) && !connection.InCluster && host == "" {
+	if (len(remoteOption) != 0 || nodeTerminal || childKubectl || editProperties || editLabels || triage || editCharts || deleteReleases || deployCharts || editSource || nativePublishing || registrationDelete) && !connection.InCluster && host == "" {
 		host = "127.0.0.1"
 	}
 	if nodeTerminal || childKubectl {
@@ -156,6 +157,7 @@ func main() {
 		server.WithReleaseDeletion(deleteReleases),
 		server.WithNativePublishing(nativePublishing), server.WithFailedRegistrationDeletion(registrationDelete),
 		server.WithChartDeployment(deployCharts), server.WithChartSourceEditing(editSource),
+		server.WithClusterPropertyEditing(editProperties, strings.Split(os.Getenv("CLUSTER_PROPERTY_EDITING_ALLOWED_HOSTS"), ",")...),
 		server.WithLabelEditing(editLabels, strings.Split(os.Getenv("LABEL_EDITING_ALLOWED_HOSTS"), ",")...),
 		server.WithReleaseOperations(triage, editCharts, store, strings.Split(os.Getenv("WORKSPACE_WRITE_ALLOWED_HOSTS"), ",")...))
 	if err := http.ListenAndServe(addr, server.New(cfg, options...)); err != nil {

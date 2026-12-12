@@ -97,8 +97,9 @@ func baseSummary(obj *unstructured.Unstructured) BaseSummary {
 }
 
 type OverrideRuleSummary struct {
-	Name string `json:"name,omitempty"`
-	Type string `json:"type,omitempty"`
+	Fields []string `json:"fields,omitempty"`
+	Name   string   `json:"name,omitempty"`
+	Type   string   `json:"type,omitempty"`
 }
 
 func overrideSummary(obj *unstructured.Unstructured, kind string) OverrideSummary {
@@ -112,7 +113,7 @@ func overrideSummary(obj *unstructured.Unstructured, kind string) OverrideSummar
 	out.OverrideCount = len(rawRules)
 	for _, raw := range rawRules {
 		if rule, ok := raw.(map[string]any); ok {
-			out.Rules = append(out.Rules, OverrideRuleSummary{Name: stringValue(rule["name"]), Type: stringValue(rule["type"])})
+			out.Rules = append(out.Rules, OverrideRuleSummary{Name: stringValue(rule["name"]), Type: stringValue(rule["type"]), Fields: overrideFields(stringValue(rule["type"]), stringValue(rule["value"]))})
 		}
 	}
 	if kind == "Globalization" {
