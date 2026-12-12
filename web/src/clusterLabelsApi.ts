@@ -24,3 +24,14 @@ export async function saveClusterLabels(namespace: string, name: string, uid: st
   const result = await response.json() as { labels: Record<string, string> | null };
   return result.labels ?? {};
 }
+
+type ImpactItem = { namespace: string; name: string; feeds: import('./api').Feed[] | null };
+export type LabelImpact = Record<'added' | 'removed' | 'unknown', ImpactItem[]>;
+
+export async function previewLabelImpact(namespace:string, name:string, body:string, signal:AbortSignal): Promise<LabelImpact> {
+  const response = await apiFetch(apiPath(`/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/label-impact`), {
+    method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body, signal,
+  });
+  if (!response.ok) throw new LabelSaveError(response.status, '订阅信息读取失败');
+  return response.json();
+}

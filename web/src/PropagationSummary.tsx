@@ -1,15 +1,22 @@
+import { clusterParams } from './clusterFiltering';
 import type { SubscriptionDetail } from './api';
-import { targetConnectivity } from './propagationFiltering';
+import { targetConnectivity, targetReport } from './propagationFiltering';
 import { currentBindingCount, SubscriptionPolicy } from './SubscriptionPolicy';
 import { pathForPage } from './routing';
 
 export function PropagationSummary({ detail }: { detail: SubscriptionDetail }) {
   const targets = detail.targetClusters;
   const bindings = currentBindingCount(detail.summary);
-  const observed = targets.filter(target => target.observed).length;
-  const uncertain = targets.filter(target => !target.observed && target.unattributedFeeds?.length).length;
+  let observed = 0, uncertain = 0, partial = 0, notReady = 0;
   const connections = { online: 0, offline: 0, unknown: 0 };
-  for (const target of targets) connections[targetConnectivity(target)]++;
+  for (const target of targets) {
+    const report = targetReport(target, detail.feeds);
+    if (report.observed) observed++;
+    else if (report.ambiguous) uncertain++;
+    if (report.partial) partial++;
+    if (report.notReady) notReady++;
+    connections[targetConnectivity(target)]++;
+  }
   return (
     <section className="pd-summary" aria-label="分发概况">
       <div className="sub-overview">
@@ -23,7 +30,7 @@ export function PropagationSummary({ detail }: { detail: SubscriptionDetail }) {
         {bindings !== undefined && !!detail.coverage?.unboundMatches?.length && <details className="sub-unbound">
           <summary>标签匹配、未列入当前绑定（{detail.coverage.unboundMatches.length}）</summary>
           <ul>{detail.coverage.unboundMatches.map(cluster => <li key={cluster.namespace + '/' + cluster.name}>
-            <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + new URLSearchParams({ q: cluster.name })}>
+            <a className="inventory-link" href={pathForPage('managed-clusters') + '?' + clusterParams(cluster.name, cluster.namespace)}>
               {cluster.namespace}/{cluster.name}
             </a>
           </li>)}</ul>
@@ -33,6 +40,8 @@ export function PropagationSummary({ detail }: { detail: SubscriptionDetail }) {
         <div><h2>目标回报</h2><dl>
           <div><dt>已回报</dt><dd>{observed}</dd></div>
           <div><dt>未回报</dt><dd>{targets.length - observed - uncertain}</dd></div>
+          {partial > 0 && <div><dt>已回报中不完整</dt><dd>{partial}</dd></div>}
+          {notReady > 0 && <div><dt>就绪副本为 0</dt><dd>{notReady}</dd></div>}
           {uncertain > 0 && <div><dt>归属待确认</dt><dd>{uncertain}</dd></div>}
         </dl></div>
         <div><h2>集群连接</h2><dl>

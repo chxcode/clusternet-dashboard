@@ -46,7 +46,9 @@ it('previews zero dynamic matches, requires separate confirmation, sends the fin
   vi.stubGlobal('fetch', fetch); const onPublished = vi.fn();
   render(<AppResources subscriptions={[]} manifests={[]} nativePublishing onPublished={onPublished}/>);
   fireEvent.click(button('新建原生发布')); expect(button('预览发布范围')).toBeDisabled(); fillNew();
+  expect(screen.getByText(/每个目标集群/)).toBeVisible();
   fireEvent.click(button('预览发布范围')); expect(await screen.findByText('当前匹配集群 · 0')).toBeVisible();
+  expect(screen.getByText('全量复制（Replication）')).toBeVisible();
   expect(request(fetch, 0)).toEqual({ url: '/platform/api/native-workloads/apps/app-release/preview', body: { targetMode: 'selector', selector: 'env=prod', yaml: templates.ConfigMap } });
   expect(fetch).toHaveBeenCalledTimes(1); expect(onPublished).not.toHaveBeenCalled();
   const confirm = button('确认发布'); fireEvent.click(confirm); fireEvent.click(confirm);

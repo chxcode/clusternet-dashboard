@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AppResources } from './AppResources';
 import type { Subscription } from './api';
@@ -66,4 +66,12 @@ describe('AppResources', () => {
     rerender(<AppResources subscriptions={[{ ...base, bindingClusters: [] }]} manifests={[]} />);
     expect(screen.getByText('0 个集群')).toBeVisible();
   });
+});
+
+it('keeps long lists searchable and limits subscriptions to one page at a time', () => {
+  render(<AppResources subscriptions={Array.from({length:30},(_,i)=>({...subscription,name:'demo-'+i}))} manifests={[]}/>);
+  expect(screen.queryByText('demo-29')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox',{name:'搜索订阅'}),{target:{value:'demo-29'}});
+  expect(screen.getByText('demo-29')).toBeVisible();
+  expect(screen.queryByText('demo-1')).toBeNull();
 });

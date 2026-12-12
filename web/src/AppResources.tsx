@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { FilePenLine, FilePlus2 } from 'lucide-react';
 import { isKind, sourceFromManifest, type Origin } from './nativeWorkload';
 import { WorkloadPublishDialog } from './WorkloadPublishDialog';
-import type { Manifest, Subscription } from './api';
+import type { HelmChart, Manifest, Subscription } from './api';
+import type { DataResult } from './useResource';
+import { manifestCounts, manifestFeed, referencesByFeed, ReferenceAudit, ReferenceList } from './ResourceReferences';
+import { feedKey } from './propagationFiltering';
 import { WorkloadDraftEditor } from './WorkloadDraftEditor';
 import { pathForPage } from './routing';
 import { currentBindingCount, SubscriptionPolicy } from './SubscriptionPolicy';
@@ -11,30 +14,57 @@ import './releases.css';
 type AppResourcesProps = {
   subscriptions: Subscription[] | undefined;
   manifests: Manifest[] | undefined;
+  charts?: DataResult<HelmChart[]>;
   subscriptionError?: string;
   manifestError?: string;
   nativePublishing?: boolean;
+  headerPublishing?: boolean;
+  onlySubscriptions?: boolean;
+  onlyManifests?: boolean;
   onPublished?: () => void;
 };
 
-export function AppResources({ subscriptions, manifests, subscriptionError, manifestError, nativePublishing, onPublished }: AppResourcesProps) {
+export function AppResources({ subscriptions, manifests, charts, subscriptionError, manifestError, nativePublishing, onPublished, headerPublishing, onlySubscriptions, onlyManifests }: AppResourcesProps) {
+  const refs = !onlySubscriptions && manifests?.length ? referencesByFeed(subscriptions,subscriptionError) : undefined;
+  const counts = manifestCounts(manifests);
   const [origin, setOrigin] = useState<Origin>();
+  const [query, setQuery] = useState('');
+  const [kind,setKind] = useState('all');
+  const [onlyPending,setOnlyPending] = useState(false);
+  const [requestedPage,setPage] = useState(1);
+  const filtered = (subscriptions ?? []).filter(sub => {
+    const helm = sub.feedKinds?.includes('HelmChart');
+    const search = [sub.name,sub.namespace,...(sub.feedKinds??[])].join(' ').toLowerCase();
+    return (!onlyPending || !sub.completionKnown || sub.completedReleases < sub.desiredReleases) &&
+      (kind==='all' || (kind==='helm' ? helm : sub.feedKinds?.length && !helm)) &&
+      search.includes(query.trim().toLowerCase());
+  });
+  const totalPages = Math.max(1,Math.ceil(filtered.length/10));
+  const page = Math.min(requestedPage,totalPages);
   return (
     <div className="inventory-stack">
-      <section className="inventory-panel" aria-labelledby="subscription-list-title">
+      {!onlyManifests && <section className="inventory-panel" aria-labelledby="subscription-list-title">
         <header className="inventory-heading">
-          <h2 id="subscription-list-title">订阅</h2>
-          {subscriptions && <span>{subscriptions.length} 个订阅</span>}
+          <h2 id="subscription-list-title">应用订阅</h2>
+          <div className="sub-search">
+            <input type="search" aria-label="搜索订阅" placeholder="名称、命名空间、资源类型" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}}/>
+            <select aria-label="订阅类型" value={kind} onChange={e=>{setKind(e.target.value);setPage(1);}}>
+              <option value="all">全部类型</option><option value="helm">包含 HelmChart</option><option value="native">非 Helm</option>
+            </select>
+            <label><input type="checkbox" checked={onlyPending} onChange={e=>{setOnlyPending(e.target.checked);setPage(1);}}/> 未完成或未知</label>
+          </div>
+          {subscriptions && <span>{filtered.length} 个订阅</span>}
         </header>
         {subscriptionError && <p className="inventory-warning" role="alert">订阅读取失败 · {subscriptionError}</p>}
         {!subscriptions && !subscriptionError && <p className="inventory-empty" role="status">正在加载订阅…</p>}
         {subscriptions?.length === 0 && <p className="inventory-empty">当前没有订阅。</p>}
-        {!!subscriptions?.length && (
+        {!!subscriptions?.length && !filtered.length && <p className="inventory-empty">没有匹配的订阅。</p>}
+        {!!filtered.length && (
           <div className="inventory-table-scroll sub-list-scroll">
             <table className="inventory-table sub-inventory" aria-label="订阅列表">
               <thead><tr><th scope="col">订阅 / 命名空间</th><th scope="col">分发方式与目标选择</th><th scope="col">绑定与发布进度</th></tr></thead>
               <tbody>
-                {subscriptions.map((sub) => {
+                {filtered.slice((page-1)*10,page*10).map((sub) => {
                   const namespace = sub.namespace || 'default';
                   const detail = new URLSearchParams({ namespace, name: sub.name });
                   const bindings = currentBindingCount(sub);
@@ -68,12 +98,18 @@ export function AppResources({ subscriptions, manifests, subscriptionError, mani
             </table>
           </div>
         )}
-      </section>
-      <section className="inventory-panel" aria-labelledby="manifest-list-title">
+        {totalPages>1 && <nav className="sub-paging" aria-label="订阅分页">
+          <button disabled={page===1} onClick={()=>setPage(page-1)}>上一页</button>{page} / {totalPages}
+          <button disabled={page===totalPages} onClick={()=>setPage(page+1)}>下一页</button></nav>}
+      </section>}
+      {charts && subscriptions && !subscriptionError &&
+          <ReferenceAudit charts={charts} manifests={{data:manifests,loading:!manifests,error:manifestError}}
+            counts={counts} subscriptions={subscriptions} />}
+      {!onlySubscriptions && <section className="inventory-panel" aria-labelledby="manifest-list-title">
         <header className="inventory-heading">
           <h2 id="manifest-list-title">Manifest 清单</h2>
           <div className="native-actions"><WorkloadDraftEditor onPreparePublish={nativePublishing ? yaml => setOrigin({ type: 'new', yaml }) : undefined}/>
-            {nativePublishing && <button type="button" className="label-edit" onClick={() => setOrigin({ type: 'new' })}><FilePlus2 size={14}/>新建原生发布</button>}</div>
+            {nativePublishing && !headerPublishing && <button type="button" className="label-edit" onClick={() => setOrigin({ type: 'new' })}><FilePlus2 size={14}/>新建原生发布</button>}</div>
           {manifests && <span>{manifests.length} 个清单</span>}
         </header>
         {manifestError && <p className="inventory-warning" role="alert">清单读取失败 · {manifestError}</p>}
@@ -88,7 +124,9 @@ export function AppResources({ subscriptions, manifests, subscriptionError, mani
                   const source = nativePublishing && sourceFromManifest(item);
                   return (
                     <tr key={item.namespace + '/' + item.name}>
-                      <td><strong>{item.name}</strong><small>{item.namespace || 'default'}</small></td>
+                      <td><strong>{item.name}</strong><small>{item.namespace || 'default'}</small>
+                        {refs && <ReferenceList index={refs} source={manifestFeed(item)}
+                          duplicates={(counts.get(feedKey(manifestFeed(item))) || 0)>1}/>}</td>
                       <td>{item.templateKind || '—'} / {item.templateName || '—'}
                         {source && <div><button type="button" className="label-edit" onClick={() => setOrigin({ type: 'source', id: source })}><FilePenLine size={14}/>编辑工作负载</button></div>}</td>
                       <td>{item.templateNamespace || '—'}</td><td>{item.templateAPIVersion || '—'}</td>
@@ -99,7 +137,7 @@ export function AppResources({ subscriptions, manifests, subscriptionError, mani
             </table>
           </div>
         )}
-      </section>
+      </section>}
       {nativePublishing && origin && <WorkloadPublishDialog origin={origin} onClose={() => setOrigin(undefined)} onPublished={onPublished}/>}
     </div>
   );

@@ -1,3 +1,4 @@
+import { FilterViews, type ClusterPreferences } from './ClusterPreferences';
 import { Search } from 'lucide-react';
 import type { Cluster } from './api';
 import './clusters.css';
@@ -6,15 +7,17 @@ export type ClusterFilterValue = {
   status: 'all' | 'online' | 'offline' | 'unknown' | 'attention';
   app: string;
   labelQuery: string;
+  favorites?: boolean;
 };
 
 type ClusterFiltersProps = {
   clusters: Cluster[];
   value: ClusterFilterValue;
-  onChange: (value: ClusterFilterValue) => void;
+  preferences?: ClusterPreferences;
+  onChange: (value: ClusterFilterValue, resetScope?: boolean) => void;
 };
 
-export function ClusterFilters({ clusters, value, onChange }: ClusterFiltersProps) {
+export function ClusterFilters({ clusters, value, onChange, preferences }: ClusterFiltersProps) {
   const apps = new Set(clusters.flatMap((cluster) => cluster.labels?.app ? [cluster.labels.app] : []));
   if (value.app !== 'all') apps.add(value.app);
   return (
@@ -23,7 +26,7 @@ export function ClusterFilters({ clusters, value, onChange }: ClusterFiltersProp
         <span>搜索集群</span>
         <span className="cw-input-wrap">
           <Search size={16} aria-hidden="true" />
-          <input type="search" aria-label="搜索集群" value={value.labelQuery} placeholder="名称、注册 ID、命名空间或标签"
+          <input type="search" aria-label="搜索集群" value={value.labelQuery} placeholder="名称、别名、注册 ID、命名空间或标签"
             onChange={(event) => onChange({ ...value, labelQuery: event.target.value })} />
         </span>
       </label>
@@ -45,7 +48,8 @@ export function ClusterFilters({ clusters, value, onChange }: ClusterFiltersProp
           {[...apps].sort().map((app) => <option value={app} key={app}>{app}</option>)}
         </select>
       </label>
-      {(value.app !== 'all' || value.status !== 'all' || value.labelQuery !== '') && (
+      {preferences && <FilterViews key={preferences.key} preferences={preferences} value={value} onChange={onChange} />}
+      {(value.favorites || value.app !== 'all' || value.status !== 'all' || value.labelQuery !== '') && (
         <button type="button" className="cw-clear" onClick={() => onChange({ status: 'all', app: 'all', labelQuery: '' })}>重置条件</button>
       )}
     </section>

@@ -17,8 +17,8 @@ describe('SubscriptionDetailView', () => {
   it('renders resource identifiers and keeps connection and controller feedback separate', () => {
     render(<SubscriptionDetailView detail={detail} />);
     expect(screen.getByText('HelmChart / sample')).toBeInTheDocument();
-    expect(within(screen.getByRole('row', { name: /child-a/ })).getByText('已回报可用')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'child-a' })).toHaveAttribute('href', expect.stringMatching(/clusters\?q=child-a$/));
+    expect(within(screen.getByRole('row', { name: /child-a/ })).getByText('已回报 · 已同步')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'child-a' })).toHaveAttribute('href', expect.stringMatching(/clusters\?clusterName=child-a&clusterNamespace=clusters$/));
     expect(within(screen.getByRole('row', { name: /child-b/ })).getByText('未回报')).toBeInTheDocument();
   });
 
@@ -33,7 +33,7 @@ describe('SubscriptionDetailView', () => {
     expect(screen.queryByText('匹配 0 / 共 0 个')).toBeNull();
   });
 
-  it('expands the selected target and distinguishes missing reports, unknown availability and explicit zero replicas', () => {
+  it('expands the selected target and distinguishes missing reports, unknown synchronization and explicit zero replicas', () => {
     const named = (name: string) => ({ kind: 'Deployment', name, apiVersion: 'apps/v1', namespace: 'apps' });
     render(<SubscriptionDetailView detail={{ ...detail,
       feeds: [named('one'), named('two'), named('three')],
@@ -47,10 +47,10 @@ describe('SubscriptionDetailView', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const reports = within(screen.getByRole('list', { name: 'child-a 的 Feed 回报' }));
     const [one, two, three] = reports.getAllByRole('listitem').map(el => within(el));
-    expect(one.getByText('已回报 · 不可用')).toBeInTheDocument();
+    expect(one.getByText('已回报 · 未同步')).toBeInTheDocument();
     expect(one.getByText('就绪副本')).toBeInTheDocument();
     expect(one.getByText('0')).toBeInTheDocument();
-    expect(two.getByText('已回报 · 可用性未上报')).toBeInTheDocument();
+    expect(two.getByText('已回报 · 同步状态未知')).toBeInTheDocument();
     expect(three.getByText('未回报')).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(screen.queryByRole('list', { name: 'child-a 的 Feed 回报' })).not.toBeInTheDocument();
@@ -76,4 +76,37 @@ describe('SubscriptionDetailView', () => {
     rerender(<SubscriptionDetailView detail={ambiguous} filter="not-observed" />);
     expect(screen.getByText('匹配 0 / 共 1 个')).toBeInTheDocument();
   });
+
+  it('exposes partial failures before expansion and allows comparison by resource', () => {
+    const feeds = ['gateway','inference','collector'].map(name => ({name, namespace:'apps',kind:'Deployment',apiVersion:'apps/v1'}));
+    const mixed = { ...detail, feeds, targetClusters: [{ ...detail.targetClusters[0], available: undefined,
+      feedReports: [{ ...feeds[0], available:false }, feeds[1]] }, detail.targetClusters[1]] };
+    render(<SubscriptionDetailView detail={mixed} filter="partial" />);
+    const row = screen.getByRole('row', { name:/child-a/ });
+    expect(row).toHaveTextContent('已回报 2/3');
+    expect(row).toHaveTextContent('1 未同步');
+    expect(row).toHaveTextContent('1 未回报');
+    expect(screen.queryByText('child-b')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{ name:'资源矩阵' }));
+    const cells = within(screen.getByRole('row',{ name:/child-a/ })).getAllByRole('cell');
+    expect(cells.slice(-3).map(cell=>cell.textContent)).toEqual(['未同步','同步状态未知','未回报']);
+    fireEvent.click(within(cells[cells.length - 3]).getByRole('button'));
+    expect(screen.getByText('已回报 · 未同步')).toBeVisible();
+  });
+});
+
+it('uses current feed identity in expanded evidence and signals zero ready even when synchronized', () => {
+  const current = {apiVersion:'apps/v1',kind:'Deployment',namespace:'apps',name:'current'};
+  const historical = {...current,name:'historical'};
+  render(<SubscriptionDetailView detail={{...detail, feeds:[current], targetClusters:[
+    {...detail.targetClusters[0],feedReports:[{...historical,available:false}]},
+    {...detail.targetClusters[1],observed:true,feedReports:[{...current,available:true,replicaStatus:{replicas:1,readyReplicas:0}}]},
+  ]}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'child-a 的 Feed 回报 · 未回报'}));
+  expect(screen.queryByText(/historical/)).toBeNull();
+  expect(within(screen.getByRole('list',{name:'child-a 的 Feed 回报'})).getByText('未回报')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'资源矩阵'}));
+  const cell = within(screen.getByRole('row',{name:/child-b/})).getByRole('button');
+  expect(cell).toHaveTextContent('已同步');
+  expect(cell).toHaveTextContent('就绪 0');
 });

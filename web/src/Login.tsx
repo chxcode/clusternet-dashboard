@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { LogIn, Waypoints } from 'lucide-react';
+import { BrandMark } from './BrandMark';
+import { LogIn } from 'lucide-react';
 import { signIn } from './session';
 import { ThemeControls } from './ThemeControls';
 import './login.css';
@@ -29,7 +30,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   return <main className="login-page">
     <div className="login-appearance"><ThemeControls /></div>
     <form className="login-card" onSubmit={submit} aria-labelledby="login-title">
-      <div className="login-brand"><span className="brand-mark"><Waypoints size={21} strokeWidth={2.1} aria-hidden="true" /></span>
+      <div className="login-brand"><BrandMark/>
         <strong>Clusternet Dashboard</strong></div>
       <h1 id="login-title">登录</h1>
       <label>账号

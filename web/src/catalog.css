@@ -59,3 +59,7 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.relation-audit { padding: 13px 17px; font-size: 13px; color: var(--text); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.relation-audit summary { color: var(--warning); cursor: pointer; font-weight: 600; }
+.relation-audit p { color: var(--text-muted); font-size: 12px; }
+.relation-audit div { padding-block: 4px; }

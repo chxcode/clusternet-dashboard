@@ -54,7 +54,7 @@ describe('Releases', () => {
     expect(within(dialog).getByText('控制器未回报原因。')).toBeInTheDocument();
     expect(within(dialog).queryByText('west-specific message')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'apps / demo' })).toHaveAttribute('href', expect.stringContaining('/propagation?namespace=apps&name=demo'));
-    expect(within(dialog).getByRole('link', { name: 'child-east' })).toHaveAttribute('href', expect.stringContaining('/clusters?q=child-east'));
+    expect(within(dialog).getByRole('link', { name: 'child-east' })).toHaveAttribute('href', expect.stringContaining('/clusters?clusterName=child-east&clusterNamespace=east'));
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭详情' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -91,5 +91,19 @@ describe('Releases', () => {
     rerender(<Releases releases={[{ name: 'cached' }]} error="503" {...common} />);
     expect(screen.getByRole('alert')).toHaveTextContent('503');
     expect(screen.getByRole('button', { name: 'cached' })).toBeInTheDocument();
+  });
+
+  it('uses exact namespaced cluster links while keeping typed search fuzzy', () => {
+    render(<Workbench items={[
+      {name:'one',clusterName:'edge-1',namespace:'east'},
+      {name:'edge-1-foreign',clusterName:'edge-10',namespace:'east'},
+      {name:'other',clusterName:'edge-1',namespace:'west'},
+    ]} initial="clusterName=edge-1&clusterNamespace=east&q=edge" />);
+    expect(screen.getByRole('button',{name:'one'})).toBeVisible();
+    expect(screen.queryByText('edge-1-foreign')).toBeNull();
+    expect(screen.queryByText('other')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name:'移除目标集群筛选' }));
+    expect(screen.getByRole('button', {name:'edge-1-foreign'})).toBeVisible();
+    expect(screen.getByRole('button', {name:'other'})).toBeVisible();
   });
 });

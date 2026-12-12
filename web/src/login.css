@@ -22,3 +22,8 @@
 .login-card button:disabled { opacity: .55; }
 .login-error { margin: 0; padding: 8px 10px; font-size: 13px; color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger); border-radius: 6px; overflow-wrap: anywhere; }
 .sign-out-failed { color: var(--danger); border-color: var(--danger); }
+.login-page { background:radial-gradient(ellipse at 50% 0%,var(--accent-bg),transparent 76%),var(--canvas); }
+.login-card { width:min(392px,100%); padding:34px; gap:19px; border-radius:20px; }
+.login-card input { height:42px; border-radius:9px; }
+.login-brand .brand-mark { background:none; color:var(--brand); border-radius:0; }
+.login-card button { border:none; background:var(--brand); color:white; height:43px; border-radius:9px; }

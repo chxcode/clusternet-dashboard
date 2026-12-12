@@ -1,3 +1,5 @@
+import { clusterParams } from './clusterFiltering';
+import { formatQuantity } from './quantities';
 import type { Cluster } from './api';
 import { remoteLink } from './remoteDiagnosticsApi';
 import { CopyButton } from './CopyButton';
@@ -15,10 +17,21 @@ const formatTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 });
 
-export function ReportedTime({ value }: { value?: string }) {
+function relativeTime(timestamp: number, now: number) {
+  const seconds = Math.floor((now - timestamp) / 1000);
+  if (seconds < 0) return;
+  if (seconds < 60) return seconds + ' 秒前';
+  if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟前';
+  if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时前';
+  return Math.floor(seconds / 86400) + ' 天前';
+}
+
+export function ReportedTime({ value, now }: { value?: string; now?: number }) {
   if (!value) return <span className="cw-muted">未上报</span>;
   const timestamp = new Date(value);
-  return <time dateTime={value} title={value}>{Number.isNaN(timestamp.valueOf()) ? value : formatTime.format(timestamp)}</time>;
+  if (Number.isNaN(timestamp.valueOf())) return <span>{value}</span>;
+  const relative = now === undefined ? undefined : relativeTime(timestamp.valueOf(), now);
+  return <time dateTime={value} title={value}>{relative ?? formatTime.format(timestamp)}</time>;
 }
 
 export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Cluster; remoteDiagnostics?: boolean }) {
@@ -65,7 +78,7 @@ export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Clust
               <CopyButton value={cluster.clusterId} label="复制注册 ID" /></> : '未上报'}</dd></div>
             <div><dt>资源创建时间</dt><dd><ReportedTime value={evidence?.createdAt} /></dd></div>
           </dl>
-          <a href={pathForPage('releases') + '?' + new URLSearchParams({ q: cluster.name })}>查看相关发布</a>
+          <a href={pathForPage('releases') + '?' + clusterParams(cluster.name, cluster.namespace, cluster.clusterId)}>查看相关发布</a>
         </section>
         <section>
           <h4>网络与连接</h4>
@@ -96,10 +109,14 @@ export function ClusterEvidence({ cluster, remoteDiagnostics }: { cluster: Clust
           <div role="table" aria-label="上报的资源容量与可分配量">
             <div role="row"><span role="columnheader">资源</span><span role="columnheader">总容量</span><span role="columnheader">可分配量</span></div>
             {resourceKeys.map(key => <div key={key} role="row">
-              <span role="rowheader">{resourceNames[key]}</span><span role="cell">{evidence?.capacity?.[key] ?? '未上报'}</span>
-              <span role="cell">{evidence?.allocatable?.[key] ?? '未上报'}</span>
+              <span role="rowheader">{resourceNames[key]}</span>
+              {(['capacity','allocatable'] as const).map(field => {
+                const raw = evidence?.[field]?.[key];
+                return <span key={field} role="cell" title={raw}>{formatQuantity(key, raw)}</span>;
+              })}
             </div>)}
           </div>
+          <small>可分配量是供 Pod 使用的上限，不代表实时空闲量。</small>
         </section>
         <section>
           <h4>集群调度污点</h4>

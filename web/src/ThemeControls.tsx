@@ -6,7 +6,7 @@ const modes = { system: '跟随系统', light: '白天', dark: '夜间' } as con
 const accents = { teal: '松绿', blue: '海蓝', violet: '鸢紫' } as const;
 type Appearance = { mode: keyof typeof modes; accent: keyof typeof accents };
 const storageKey = 'clusternet.appearance';
-const defaultAppearance: Appearance = { mode: 'system', accent: 'teal' };
+const defaultAppearance: Appearance = { mode: 'system', accent: 'blue' };
 const darkQuery = '(prefers-color-scheme: dark)';
 
 function readAppearance(): Appearance {

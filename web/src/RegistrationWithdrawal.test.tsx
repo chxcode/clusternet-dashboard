@@ -6,7 +6,12 @@ import { RegistrationCatalog } from './ResourceCatalog';
 const old: Registration = { name:'clusternet-edge', clusterID:'one', uid:'old-uid', resourceVersion:'7',
   requestedNamespace:'busy', namespaceEvidence:'occupied', deletionMode:'pendingNamespace' };
 function row(target: string) { return screen.getByRole('rowheader', {name:target}).closest('tr')!; }
-function deleteTrigger(target: string) { return within(row(target)).getByRole('button', {name:'删除请求'}); }
+function deleteTrigger(target: string) {
+  const r=row(target);
+  const toggle=within(r).getByRole('button',{name:/详情/});
+  if (toggle.getAttribute('aria-expanded')==='false') fireEvent.click(toggle);
+  return within(r.nextElementSibling as HTMLElement).getByRole('button', {name:'删除请求'});
+}
 afterEach(() => vi.unstubAllGlobals());
 
 it('filters explicitly requested namespaces and outcomes independently', () => {
@@ -102,7 +107,7 @@ it('blocks an extra submission and cancel while the DELETE response is outstandi
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('puts eligible actions directly in their own rows and keeps the approved request protected', () => {
+it('puts eligible actions inside request details and keeps the approved request protected', () => {
   const call = vi.fn(); vi.stubGlobal('fetch', call);
   const records: Registration[] = [
     { ...old, name: 'request-failed', uid: 'failed-uid', requestedNamespace: 'failed-space', result: 'Failed', deletionMode: 'failed' },
@@ -111,7 +116,7 @@ it('puts eligible actions directly in their own rows and keeps the approved requ
     old,
   ];
   render(<RegistrationCatalog result={{ data: records, loading: false }} deletionEnabled/>);
-  expect(screen.getAllByRole('button',{ name: '删除请求' })).toHaveLength(3);
+  expect(screen.queryByRole('button',{ name: '删除请求' })).toBeNull();
   const approved = within(row('request-approved'));
   expect(approved.getByText('已保护')).toBeVisible();
   expect(approved.queryByRole('button', { name: '删除请求' })).toBeNull();
@@ -130,7 +135,8 @@ it('puts eligible actions directly in their own rows and keeps the approved requ
     fireEvent.change(within(dialog).getByLabelText('输入完整请求名称以确认'), {target:{value:'request-approved'}});
     expect(within(dialog).getByRole('button', {name:'确认删除'})).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', {name:'取消'}));
-    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(disclosure);
   }
   const details = approved.getByRole('button', { name: /详情/ });
   fireEvent.click(details); expect(details).toHaveAttribute('aria-expanded', 'true');
